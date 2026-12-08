@@ -1,0 +1,340 @@
+# Shared LabVIEW format crate
+
+- Status: Proposed
+- Date: 2026-12-08
+
+This record is also a handoff. Part 1 is the decision. Parts 2 to 5 hold the
+research behind it, with each claim marked by how well it is verified, so work
+can resume without redoing the survey. Source locations in WireLint are
+accurate as of commit `5b62d12` and will drift.
+
+## Part 1: Decision
+
+### Context
+
+About 6.3k of the 8.8k lines in `src/` are VI/RSRC format code
+(`src/formats/`), and it has grown by rule rather than by layer:
+
+- `rsrc.rs` (1.6k lines) mixes container walking, per-block decoders, fact
+  assembly (`read_facts_with_orphaned_vi`, about 240 lines) and roughly 800
+  lines of test fixture builders.
+- WireLint has three `PTH0` parsers: `rsrc::read_pth0`, `path_values.rs` and
+  `call_links.rs` (`Reader::path`).
+- `FileFacts` is keyed by rule ID (`call_inputs`), and
+  `read_facts_with_orphaned_vi` takes eight positional flags that mirror which
+  rules are enabled. `directive_rule` hardcodes `#wirelint-ignore`.
+- Tests in `formats.rs`, `rsrc.rs` and `heap/graph/tests.rs` reach into
+  `rules::sast`, `scan::discover_files` and `test_support`.
+
+[lvpm](https://github.com/labview-package-manager/lvpm) (`src/linkfix.rs`,
+2.6k lines) independently implements an owned, writable RSRC container, `PTH0`,
+link-section rewriting and `LVSR` handling. The same format knowledge therefore
+exists in two Rust code bases with opposite strategies: WireLint is read-only
+and strict (unknown records are errors), and lvpm edits files in place and
+keeps unknown tails raw.
+
+### Decision
+
+- Move format code into a library crate in a Cargo workspace with the
+  `wirelint` binary. Keep it `publish = false` until lvpm has adopted it and
+  the API has settled, then move it to its own repository and publish it. The
+  crate name is open.
+- The crate contains no policy: no rule IDs, no configuration, no
+  `#wirelint-ignore`. Fact assembly (`FileFacts`), suppression directives,
+  dataflow and taint analysis, and XML project/library/class facts stay in
+  WireLint.
+- Layers:
+  - byte reader and writer primitives (big-endian integers, alignment, Pascal
+    strings, bounded counts);
+  - `Version` with major, minor, bugfix, stage and build;
+  - one `Pth` for `PTH0`, `PTH1` and `PTH2`;
+  - the RSRC container with header chain, blocks, sections and codings;
+  - typed block decoders;
+  - per-kind link decoders;
+  - the heap and diagram graph.
+
+  Typed accessors live on the container, so cross-block dependencies (the
+  version from `LVSR`, type descriptors from `VCTP`) are resolved in one
+  place.
+- Strict by default: malformed and unsupported input return different typed
+  errors, never a panic, an assertion or an assumed value. Container checks
+  that pylavi asserts (header copy equal, offsets increasing and aligned) are
+  an opt-in strict mode. A tolerant mode that scans for the next link record,
+  as lvpm does, is opt-in and limited to kinds no decoder knows.
+- Lossless: untouched sections keep their raw bytes, so writing a parsed file
+  reproduces it exactly. Edited sections are re-encoded and verified by
+  comparing decompressed contents (see Part 2, round trip).
+- Minimal dependencies: `flate2`, with hashing behind an optional feature. XML
+  stays out of the core because WireLint (`roxmltree`) and lvpm (`quick-xml`,
+  byte-range edits) use different libraries.
+- Source policy: pylabview, pylavi, labview-mcp and lvpm are format references
+  under [decision 0001](0001-project-identity-and-format-references.md).
+  Porting a table or layout from an MIT or public-domain source is allowed only
+  with attribution in the crate's notices, and each ported item names its
+  source. `rea-labview-file-format` is a hint only (Part 3). A fact from it is
+  used only after it is confirmed against pylabview or a corpus.
+
+### Alternatives
+
+- **Keep `src/formats/` in the binary crate and only reorganize it.** Fixes the
+  mess but leaves lvpm with its own copy of the container and link code.
+- **Depend on lvpm's code.** It is a package manager with network, database and
+  Windows dependencies, and its container is not shaped for read-only analysis.
+- **Port pylabview wholesale.** labview-mcp estimates about 11k lines for a
+  read-only metadata port and 27.6k for a full one (its `FINDINGS.md`, reported
+  by an agent, not re-read). The crate grows by need instead, starting from
+  what both projects already use.
+- **Start in a separate repository.** Better for reuse, but the fixtures and
+  tests live here and the API will change a lot during the restructure.
+
+### Consequences
+
+- Workspace changes are needed in `dist-workspace.toml` (`members =
+  ["cargo:."]`), CI, the packaging assets and `cargo llms-txt`. Each is its own
+  step.
+- This record amends decision 0001: the references now cover reading and
+  writing, and the source policy above applies.
+- `THIRD_PARTY_NOTICES.md` and lvpm's `PROVENANCE.md` should be consolidated in
+  the crate's own notices.
+- Both projects are MIT-compatible. The crate would use `MIT OR Apache-2.0` to
+  match lvpm, which needs every contributor's agreement and has not been
+  checked.
+
+## Part 2: Format knowledge
+
+Evidence labels: **read** means I opened the source in this session;
+**reported** means a research agent reported it and I did not re-read it;
+**measured** means the source states it was measured against real files or
+LabVIEW loads, which I did not reproduce.
+
+### Container (RSRC)
+
+| Fact | Evidence |
+|---|---|
+| Layout: two identical 32-byte headers; section data follows the first; the second header is followed by the block-info list header, block headers (4-byte ident, count minus 1, offset), 20-byte section starts, and section names. | read (pylabview wiki `RSRC-Format.md`, `LVrsrcontainer.py`) |
+| pylabview walks a chain of RSRC headers until one points at itself; lvpm requires exactly two identical headers; pylavi handles one header plus its copy. | read / reported |
+| A block has 1 to N sections, each with an index, optional name offset (`0xFFFFFFFF` is none) and data offset; each section's data is a u32 length plus payload. WireLint's `single_payload` assumes one section. | read |
+| Section coding is per block: none, `COMP` (zero-mask), zlib (u32 uncompressed length then zlib stream) or XOR. `VarCodingBlock` picks zlib from LabVIEW 6.0. Blocks known to be zlib-coded include VCTP, FPHb, BDHb, DFDS, TM80, GCDI and VICD. | read (`LVblock.py`); block list reported (rea) |
+| Format version 3 is `RSRC\r\n`; version 2 and earlier use `RSRC\0\0`. Creators include `LBVW`, plus `ResC` and `Doug` for old files. pylavi rejects anything but version 3 and creators `LBVW`/`WLin`/NUL. | reported |
+| NI-enforced open checks: map directly after data, `dataSize` multiple of 4, `dataOffset` at least `0x20`, every ref entry claimed by exactly one type, attribute bits restricted. pylavi asserts the same kind of invariants. | reported; confirm against a corpus |
+| `.lvclass`, `.lvlib` and `.lvproj` are XML, not RSRC. | reported (labview-mcp) |
+| Searching file bytes for a block name gives false hits because malleable VIs embed whole VIs with their own maps; always walk the file's own block map. | reported (labview-mcp) |
+
+### Round trip
+
+- **Measured (labview-mcp):** rebuilding with pylabview is not byte-identical
+  to LabVIEW's save, because LabVIEW compresses at zlib level 9 and pylabview
+  at level 6 (`78 DA` vs `78 9C`), which changes section lengths and shifts
+  every offset. Block-by-block comparison of decompressed sections passed on
+  38 of 38 VIs and typedefs. After its patches, 1,940 of 1,941 NI example
+  files round-trip (`Word Finder.vi` fails in the heap writer), 1,937 decode
+  identically and the other 4 differ only in compiled code.
+- Consequence: byte equality is the test for *untouched* sections only.
+- Unparsed blocks fall back to raw bytes and stay lossless. labview-mcp's
+  sample measured raw fallbacks for VITS (37 of 38 files) and for link blocks
+  with unknown kinds (up to 7 of 38).
+
+### Version word
+
+- Layout (**read**, pylabview `LVmisc.py:178`, pylabview wiki `Version-Bits.md`,
+  agreed by pylavi): major tens bits 28 to 31, major ones 24 to 27, minor 20 to
+  23, bugfix 16 to 19, stage 13 to 15 (1 development, 2 alpha, 3 beta,
+  4 release), build thousands bit 12, then hundreds, tens and ones nibbles.
+  Example: `0x21008000` is 21.0 release.
+- WireLint and lvpm keep only major and minor. pylabview's layout gates use the
+  full version, for example `>= 14.0.0 stage 3`, `>= 8.5.0.1` and
+  `>= 10.0 release`, so the crate keeps all five components and offers a
+  major.minor comparison for configuration values.
+- `rea-labview-file-format` claims a 4-bit stage with 8 meaning release.
+  **Rejected:** pylabview and pylavi disagree with it. A typical release value
+  decodes the same either way.
+
+### `LVSR` (save record)
+
+| Fact | Evidence |
+|---|---|
+| Version word at 0, `execFlags` at 4, `viFlags2` at 8, `instrState` at 24, `viType` (u16) at 34. WireLint reads exactly these, all inside the first 68 bytes. | read |
+| Record sizes by version: 68 (6.0.1), 96 (7.1), 120 (8.6b7 to 10.0b84), 136 (10.0 to 13), 137 (14.0). Fields are version-gated (7.0, 8.0, 10.0 release). The decoder must accept all sizes and keep any extra bytes. | read (pylabview comments); pylavi test samples reported from 8.2.1 to 23d6 |
+| Bytes beyond a version's nominal size must be kept; version 14 has 7 extra, and dropping them fails the password check. With `LVSR` unparsed the version must come from `vers`, otherwise `BDPW` loses `hash_2` on 8.2 files. | measured (labview-mcp patches `lvsr-keep-bytes-beyond-version`, `file-version-from-vers-when-lvsr-raw`) |
+| `SourceOnly` is `viFlags2` bit 10; `DefaultErrorHandling` is `viFlags2` bit 29. | read (pylabview `LVinstrument.py`); same masks in pylavi (`SEPARATE_CODE` word 1 `0x400`, `AUTO_ERROR_HANDLING` word 1 `0x20000000`) |
+| `DebugCapable` is `instrState` bit 9. pylavi's `DEBUGGABLE` also tests bit 30 (`0x40000200`). WireLint uses bit 9 only. | read / reported |
+| Breakpoints: pylavi's `BREAKPOINTS_SET` is word 5 mask `0x20000000` (`instrState` bit 29), which WireLint reads. pylabview leaves bit 29 unknown and puts `HasSetBP` at `execFlags` bit 12, annotated "in LV14: Execution, Suspend when called". On pylavi's fixtures, `no-breakpoints` fires on `add_breakpoints.vi` and on none of the `empty*.vi` files, which supports bit 29. That depends on the fixture really holding breakpoints, and neither bit was confirmed in LabVIEW. labview-mcp's finding that bit 29 was clear in all 2,150 corpus files shows only that those files had none. | read / partly checked; see [decision 0015](0015-no-breakpoints-rule.md) |
+| Other pylavi flag masks (reentrancy `0x01000000` or `0x20`, shared clones `0x80`, inline word 1 `0x20000`, run-on-open, locked, clear indicators, suspend on run): not compared with pylabview. | reported only |
+| `viType` values for global (4) and polymorphic (11) VIs; these carry no connector pane and may carry the auto-error flag. WireLint handles both (decisions 0034, 0035). | read (decisions) |
+| `Field90`: 16 zero bytes in 2015-saved files and the MD5 of nothing in 2019 and later; 2016 to 2018 not measured. | measured (labview-mcp) |
+
+### `BDPW` (password)
+
+- A sequence of 16-byte chunks; chunk 0 is the unsalted MD5 of the password, and
+  an empty password is `d41d8cd98f00b204e9800998ecf8427e`. Later chunks are
+  not understood. pylabview's `BDPW` has `hash_1`, and `hash_2` from 8.0, with a
+  salt tied to the connector pane's flat type id. (pylavi **reported**;
+  pylabview `LVblock.py:4293` located, layout not re-read.)
+- lvpm recomputes the `BDPW` hashes and a heap hash when it flips the
+  source-only flag, using a bounded salt search (`SALT_LIMIT`). That is why the
+  crate has an optional MD5 feature.
+
+### Paths
+
+| Fact | Evidence |
+|---|---|
+| `PTH0`: `"PTH0"`, u32 length, u16 type (0 absolute, 1 relative), u16 count, then 1-byte-length Pascal components. LabVIEW sometimes writes a "phony" `PTH0` of eight zero bytes (length 0, type 0, no components); lvpm preserves it with a `zero` flag. | read (pylabview `LVclasses.py:159`, lvpm) |
+| `PTH1`/`PTH2`: ident, u32 length, a 4-byte kind (`unc `, `!pth`, `abs `, `rel `), then 16-bit-length strings; `PTH2` strings are UTF-8 (the UTF-8 detail is pylavi-reported). | read (pylabview `LVPath1`) / reported |
+| A relative path starts from the VI's own folder with a leading empty component, and each further empty component goes up one level (lvpm). labview-mcp states relative paths are relative to the file and that WireLint drops empty components. **Checked:** WireLint keeps empty components and turns each into `..` (`rsrc.rs:628`, `read_vilb_path`). A crate-level test should pin the join rule. | read |
+| Absolute paths start with a drive letter or a `<vilib>`-style token component. | read (lvpm) |
+
+### Link sections (`LIvi`, `LIbd`, `LIfp`, `LIds`)
+
+| Fact | Evidence |
+|---|---|
+| List grammar: u16 `1` (root), 4-byte list ident, an optional pre-14 header (Pascal string padded to 2, then a u16 word count and that many words), u32 count, then repeated u16 `2` plus an object, ending with u16 `3`. | read (pylabview `LVblock.py:2245`) |
+| Each object starts `ident`, pad to 4, qualified name (u32 count then Pascal strings), pad to 2, a path, then a flag: 4 bytes from 8.6, 1 byte at 8.5, absent before 8.5. Bools are 1 byte from 4.5 and 2 before. Padding is relative to the section position, so any edit re-pads every later object. | read (`LVlinkinfo.py:29`) |
+| pylabview has a decoder per kind (114 constructor branches, about 80 classes) and **raises** on an unknown ident. lvpm instead scans for the next `2` plus a plausible ident whose basic part parses; it lists `TCPI` (seen in OpenGDS) as a kind pylabview lacks. | read |
+| Class-link tails: from version 16 an ancestor list plus one byte follows the API cache; from 20 a class-parents list follows. Without them pylabview leaves the whole block raw. `LIbd` also carries `TCPI` records. | measured (labview-mcp patches `class-link-tail-*`, `class-link-tcpi-*`; load tests in LabVIEW 2026, 15 loads only without the tail and 16 only with it, 19 only without the list and 20 only with it); lvpm's code carries the same layout and cites 19,000 tails measured |
+| lvpm's `NO_PADS` list (kinds whose tail can shift freely) and its recompute of API-class, .NET and `VILSPathRef` tails are the writer knowledge to port; the `VILB` entry takes the owner's `<vilib>`-token path after relink. | read (lvpm `linkfix.rs:520` onward) |
+| WireLint decodes only `LIbd/BDHP/IUVI` (version 14 and later) and finds the owner library by searching `LIvi` for a single `VILB` followed by a `PTH0`. | read |
+
+### Type descriptors (`VCTP`) and connector pane
+
+- Variable-size field: an i16 when the value is at most `0x7FFF`, otherwise an
+  i32 with bit 31 set. For writing, the 4-byte value is the 2-byte form's value
+  plus 2 for a main-list descriptor, and plus 4 for a nested one (plus 2 before
+  8.0).
+  pylabview reads this form but wrote the 2-byte one. **Measured** (labview-mcp
+  patches `td-size-4byte-*`; a rebuilt `VCTP` is byte-identical to LabVIEW's and
+  loads).
+- A descriptor is `size | u16 (flags << 8 | code) | body | [label if flag 0x40]`.
+  Type `0xF0` is a function; `0xF1` a typedef wrapper; `0xF2` marks polymorphic
+  VIs (no connector pane); `0x50` a cluster (global VIs). (rea and labview-mcp
+  agree on the function and typedef codes; reported.)
+- Set and Map are main types `0x73` and `0x74`, not refnums. pylabview parsed
+  them as refnums, losing a Map's key and value indices. Confirmed by two
+  independent sources.
+- The connector pane pattern is `rest16 >> 3`, must be below 36, and the pane
+  id is `4800 + pattern`. (labview-mcp, reported; WireLint implements this.)
+- Refnum edge cases: RefType `0x27` (.NET Core) carries an assembly-qualified
+  name and must be kept as raw; RefType 29 (user-defined tag flatten) has a
+  second padded string. A variant inside a type descriptor stores types inline,
+  while a variant in default data uses consolidated types. (measured, from
+  labview-mcp's patches.)
+
+### Heaps (`FPHb`, `BDHb`, `BDHc`, `FPHc`, `BDHP`, `FPHP`)
+
+- `BDHc`/`BDHb` are inflated with `flate2` after a 4-byte length. WireLint walks
+  the tag tree (tag, scope, size, attributes, varint length). pylabview's
+  tables: `HEAP_FORMAT`, `NODE_SCOPE`, `SL_SYSTEM_TAGS`, `OBJ_FIELD_TAGS` and
+  `SL_CLASS_TAGS` in `LVheap.py`. (Locations from labview-mcp, reported.)
+- Terminal style is `objFlags` bit 26 of `fPTerm` (a set bit means icon style).
+  It is supported by its distribution across a corpus, not by toggling it in
+  LabVIEW. (labview-mcp, reported; WireLint implements it.)
+- Stripping compiled code to make a VI source-only: lvpm clears the
+  `viFlags2` bit, adds the `NI.LV.All.SourceOnly` VI tag and removes its
+  23-block `COMPILED_BLOCKS` list; labview-mcp's script removes
+  `VICD, GCDI, NUID, SUID, BNID, CNST, LPIN` and keeps `TM80` and `DFDS` (the
+  data space, without which a VI does not load). The two lists differ and have
+  not been reconciled. lvpm measured that the flag alone is not enough.
+
+## Part 3: Source assessment
+
+| Source | Revision | License | Role | Notes |
+|---|---|---|---|---|
+| pylabview | `bc31b96` | MIT | Primary | Full read and write, XML export, about 32.8k lines. `LVblock.py` (7.0k), `LVlinkinfo.py` (4.5k), `LVdatatype.py` (3.4k), `LVheap.py` (2.9k). Layout authority except where measured corrections below apply. |
+| pylavi | `55acb23` | Public domain | `LVSR` semantics, container invariants | Read-only; about 2.6k lines; asserts abort the whole file; decodes only `LVSR`, `BDPW`, `vers`; no zlib; fixtures are tiny LabVIEW 21 to 26 files; `LVSR` test bytes from 8.2.1 to 23d6. Its comparisons with pylabview were written from memory by the agent. |
+| labview-mcp | `b1bce2c` | MIT | Measured corrections | C# with no RSRC writer; native decoders are ported from WireLint v0.2.0 (MIT notice in `LvFileAudit.cs`); everything else runs a bundled, patched pylabview (32 patches, applied to the runtime copy only; provenance in `tools/pylabview/VENDOR.md`). Its offline cross-check on 2,150 files agreed with pylabview on every field. Its `VENDOR.md` cites pylabview commit `69768647…`, which is **not in the local pylabview clone**, so treat its patches as measurements, not upstream behavior. `AIXML_Full.md` at its root is about AI-XML authoring, not the binary format. |
+| lvpm | `720822b` | MIT OR Apache-2.0 | Writable container and link rewriting | Needs no heap decoding beyond inflating `BDHc`/`BDHb`. Uses `anyhow` and `quick-xml`. Refuses files before 8.6 by its own policy; the format does not require it. `PROVENANCE.md` documents its sources. |
+| rea-labview-file-format | n/a (not a git repository) | None stated | Hints only | No license, README, author or provenance statement. Findings come from disassembling NI's shared libraries and the LabVIEW 2026 Q3 (26.3.1) Linux build, citing NI symbol names and addresses, so it is not clean-room, and whether its reuse is compatible with NI's license terms is not decided here. Covers container validation, `VCTP` and type codes, and the version word. Does not cover heaps, link info or DFDS. Its `typecode_registrations.txt` lists `0x20` as both `gVoidFactory` and `gBooleanU16Factory`, so that list is unreliable. It contains `.claude/settings.json`, which enables a plugin; it was not acted on, and the folder should not be used as a working directory for Claude Code. |
+
+No outright contradiction between sources was found apart from the version
+stage claim (rejected above). Points where sources differ in strictness or scope
+are listed under open items.
+
+### Test strategy findings
+
+- WireLint's own fixtures are synthetic or project-created. lvpm's measurements
+  come from real packaged VIs, and labview-mcp has 208 real VI-family fixtures
+  (5.2 MB), skipping NI `vi.lib` tests when it is absent. pylavi's fixtures are
+  3 to 8 KB per-flag VIs.
+- The crate needs: a shared synthetic fixture builder (moved from the
+  `rsrc.rs` test modules); a per-flag fixture set in pylavi's style; a
+  parse-then-write equality test on every fixture; a decompressed-section
+  comparison for edited files; and truncation tests (every prefix of each
+  fixture returns an error without panicking, as WireLint's
+  `rejects_every_truncated_prefix_without_panicking` already does).
+
+## Part 4: Proposed API
+
+The crate name and exact signatures are open; this is the intended shape.
+
+```rust
+let rsrc = Rsrc::parse(&bytes)?;             // borrows; Rsrc::into_owned() to edit
+let lvsr = rsrc.lvsr()?;                      // version(), flags(), vi_type()
+let version = lvsr.version();                 // Version { major, minor, bugfix, stage, build }
+let links = rsrc.link_list(LinkList::Vi)?;    // LinkObject { kind, qualified_name, path, .. }
+let heap = rsrc.block_diagram_heap()?;        // inflates on demand, resolves VCTP
+
+// lvpm-style edit
+let mut rsrc = rsrc.into_owned();
+rsrc.section_mut(b"LIvi", 0)?.set(links.write(version)?)?;
+let out = rsrc.write();                       // untouched sections reproduced exactly
+```
+
+- Sections are addressed by `(ident, index)`; `Section::data()` applies the
+  coding and returns the decoded bytes.
+- `Error` distinguishes `Malformed`, `Unsupported` and `Limit`, converts to
+  `io::Error` (`InvalidData`) for WireLint, and works with `anyhow` in lvpm.
+- A `Limits` value bounds counts and sizes (WireLint's `MAX_LINKS` of 100,000,
+  64 name parts and 128 path components; labview-mcp's 4,096 blocks and 64 MiB
+  inflate cap are comparable). Untrusted input must never allocate without a
+  bound.
+- `LinkObject` has decoded known kinds, plus `Raw { ident, tail }` that exists
+  only when the tolerant boundary scan is enabled. Callers that need certainty
+  (WireLint) reject `Raw`.
+
+## Part 5: Handoff
+
+### Status
+- Decided in principle: workspace split, layering, strictness, losslessness and
+  source policy (Part 1). Not decided: the crate name, the crate license, and
+  whether lvpm adopts it before or after publication.
+- Nothing has been implemented. This record is the only change; `cargo`
+  validation does not apply to it. Check its links and tables only.
+
+### Environment
+- Reference repositories are in `.reference-repos/` (untracked), at the
+  revisions in Part 3. Follow the pull instruction in `AGENTS.md` before new
+  research. `rea-labview-file-format` cannot be pulled.
+- Reference code and fixtures are research aids, never dependencies.
+
+### Next steps
+1. Settle the crate name and license.
+2. Add the workspace skeleton and primitives (reader and writer, `Version`,
+   `Pth`), collapsing the three `PTH0` parsers. Keep `cargo test` green.
+3. Add the container with write support and round-trip tests, then migrate
+   WireLint onto it and move the container fixture builders.
+4. Move the block decoders out of `rsrc.rs`; keep `FileFacts` in WireLint
+   composing the crate's APIs and replace the eight flags with an options
+   struct.
+5. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
+   directives in WireLint.
+6. Add the link sections with write support and per-kind decoders.
+7. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
+   crate on a branch and running its `linkfix` tests.
+8. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
+   consolidate the notices.
+
+### Open items to confirm before relying on them
+- Class-link version gates (16, 20) and the nested type-descriptor size rule:
+  labview-mcp's own load tests; confirm on a corpus.
+- Every `LVSR` mask other than those WireLint already uses (Part 2).
+- `PTH1`/`PTH2` UTF-8 handling and the join rule for relative paths.
+- Whether `instrState` bit 29 or `execFlags` bit 12 is the saved-breakpoint
+  indicator, ideally by saving a VI with and without a breakpoint in LabVIEW.
+- Reconcile lvpm's 23-block and labview-mcp's 7-block compiled-code lists.
+- The version stage and build split, against real files, because the rejected
+  source disagrees with pylabview.
+- Whether `MIT OR Apache-2.0` is acceptable to all contributors.
+- Whether a separate amendment to decision 0001 is preferable to the note in
+  Part 1.
+- Pylavi's container asserts (data offset 32, metadata directly after data) are
+  stricter than pylabview's header chain; the strict mode should be validated
+  against files pylabview accepts.
