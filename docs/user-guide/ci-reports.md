@@ -10,6 +10,17 @@ These examples assume `wirelint` is already built or installed on the runner.
 They do not require LabVIEW. Choose `--fail-on warning` to fail on warnings
 as well as errors; the default threshold is `error`.
 
+## Choosing a report
+
+| Platform | Command | `--format` | Output | Upload |
+| --- | --- | --- | --- | --- |
+| GitLab Code Quality | `lint` | `gitlab-code-quality` | `gl-code-quality-report.json` | `artifacts:reports:codequality` |
+| GitLab SAST | `security` | `gitlab-sast` | `gl-sast-report.json` | `artifacts:reports:sast` |
+| GitHub code scanning | `lint` or `security` | `sarif` | `wirelint.sarif` | `github/codeql-action/upload-sarif` |
+
+Analysis errors are recorded by GitLab SAST and SARIF reports but not by GitLab
+Code Quality, so always check the process status.
+
 ## GitLab
 
 Add a job to your pipeline:

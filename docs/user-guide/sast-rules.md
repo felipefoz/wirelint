@@ -13,11 +13,29 @@ All security rules are enabled by default and use the shared `enabled` and
 
 ## Rules
 
-- [hardcoded-secret-default](#hardcoded-secret-default)
-- [system-exec-command-input](#system-exec-command-input)
-- [http-control-url](#http-control-url)
-- [http-plaintext-url](#http-plaintext-url)
-- [http-server-verification](#http-server-verification)
+| Rule | Default severity | CWE | Checks |
+| --- | --- | --- | --- |
+| [`hardcoded-secret-default`](#hardcoded-secret-default) | `warning` | CWE-798, CWE-259 | Credentials in string defaults and diagram constants |
+| [`system-exec-command-input`](#system-exec-command-input) | `warning` | CWE-78, CWE-88 | Control influence on a System Exec command line |
+| [`http-control-url`](#http-control-url) | `warning` | CWE-918 | Control influence on an HTTP request URL |
+| [`http-plaintext-url`](#http-plaintext-url) | `warning` | CWE-319 | Request URLs without a proven `https://` scheme |
+| [`http-server-verification`](#http-server-verification) | `warning` | CWE-295 | Server verification explicitly disabled |
+
+All rules apply to VI-family resources (`.vi`, `.vit`, `.vim`) and have no
+rule-specific options beyond the shared `enabled` and `severity`.
+
+## Rule section format
+
+Each rule section follows the same layout, so keep it when adding or changing
+a rule:
+
+1. A one-paragraph summary of what the rule reports.
+2. A **Setting / Value** table with default enablement, default severity, CWE,
+   applicable file types, and rule-specific options.
+3. A YAML configuration example, when the rule is not described only by the
+   shared options.
+4. Subsections or paragraphs for how findings are produced, supported
+   sources and transfers, limitations, analysis errors, and remediation.
 
 ## `hardcoded-secret-default`
 
@@ -31,6 +49,14 @@ appear to contain a stored credential.
 | CWE | CWE-798, CWE-259 |
 | Applies to | VI-family resources (`.vi`, `.vit`, `.vim`) |
 | Rule-specific options | None |
+
+```yaml
+security:
+  rules:
+    hardcoded-secret-default:
+      enabled: true
+      severity: warning
+```
 
 Each string is checked with these heuristics, strongest first:
 
@@ -103,6 +129,14 @@ Reports front-panel control influence on the command line of NI's
 | Applies to | VI-family resources (`.vi`, `.vit`, `.vim`) |
 | Rule-specific options | None |
 
+```yaml
+security:
+  rules:
+    system-exec-command-input:
+      enabled: true
+      severity: warning
+```
+
 A call alone is not reported. Constant-only command construction, unrelated
 controls, controls connected only to standard input and unwired command
 inputs do not produce this warning. Concatenation does not sanitize a value.
@@ -134,9 +168,10 @@ means no finding, not a security guarantee.
 Disable the rule through YAML if its current format coverage is unsuitable:
 
 ```yaml
-rules:
-  system-exec-command-input:
-    enabled: false
+security:
+  rules:
+    system-exec-command-input:
+      enabled: false
 ```
 
 An unlinked `#wirelint-ignore system-exec-command-input` diagram directive
@@ -152,11 +187,33 @@ These rules inspect static NI `LabVIEWHTTPClient.lvlib` calls in VI-family
 resources. All default to `warning` and accept the shared `enabled` and
 `severity` settings. They do not execute calls or print URL values.
 
+```yaml
+security:
+  rules:
+    http-control-url:
+      enabled: true
+      severity: warning
+    http-plaintext-url:
+      enabled: true
+      severity: warning
+    http-server-verification:
+      enabled: true
+      severity: warning
+```
+
 ### `http-control-url`
 
 Reports front-panel control influence on a request URL directly or through
 Concatenate Strings (CWE-918). Review whether the caller can control the
 destination and whether an allowlist is needed. A finding is not proof of SSRF.
+
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| CWE | CWE-918 |
+| Applies to | VI-family resources (`.vi`, `.vit`, `.vim`) |
+| Rule-specific options | None |
 
 ### `http-plaintext-url`
 
@@ -166,6 +223,14 @@ Other literal-only constructions, including concatenation, are incomplete
 analysis rather than assumed safe. HTTPS alone does not establish that server
 certificate validation is enabled.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| CWE | CWE-319 |
+| Applies to | VI-family resources (`.vi`, `.vit`, `.vim`) |
+| Rule-specific options | None |
+
 ### `http-server-verification`
 
 Reports a directly wired `false` on `OpenHandle.vi` or `ConfigSSL.vi`'s
@@ -174,6 +239,16 @@ default. `false` means verification is disabled; it does not establish that
 the request uses plaintext HTTP. Nonconstant values are incomplete analysis.
 Later configuration changes and whether a handle is actually used are not
 traced.
+
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| CWE | CWE-295 |
+| Applies to | VI-family resources (`.vi`, `.vit`, `.vim`) |
+| Rule-specific options | None |
+
+### Shared HTTP behavior
 
 The request checks recognize NI GET, HEAD, DELETE, POST and PUT client VIs,
 including their file, buffer and multipart variants, when saved as supported

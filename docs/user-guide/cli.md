@@ -16,15 +16,17 @@ The lint command recursively searches the specified folder and runs enabled
 built-in analysis rules. Extension matching is case-insensitive. Files are read
 without launching LabVIEW or modifying source files.
 
-The initial candidate extensions are:
+The candidate extensions are:
 
-- `.vi`
-- `.vit`
-- `.vim`
-- `.ctl`
-- `.lvproj`
-- `.lvclass`
-- `.lvlib`
+| Extension | File type |
+| --- | --- |
+| `.vi` | VI |
+| `.vit` | VI template |
+| `.vim` | VI malleable |
+| `.ctl` | Control |
+| `.lvproj` | Project (XML) |
+| `.lvclass` | Class (XML) |
+| `.lvlib` | Library (XML) |
 
 `.llb` archives are not included. Symbolic links encountered below the scan root
 are skipped. Discovery uses extensions; the format readers then inspect file
@@ -32,6 +34,29 @@ contents for analysis.
 YAML `exclude-folders` entries prune matching directories at any depth before
 traversal. The [configuration template](../wirelint.example.yaml) excludes
 `.git` and `.lv-venv`; load it with `--config` to apply those exclusions.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `wirelint lint <FOLDER>` | Run quality and hygiene rules ([reference](quality-rules.md)) |
+| `wirelint security <FOLDER>` | Run security rules ([reference](sast-rules.md)); `sast` is an alias |
+| `wirelint config check <FILE>` | Validate a configuration without scanning |
+| `wirelint config init <FILE>` | Write the full example configuration to a new file |
+| `wirelint config show [FILE]` | Print the effective configuration as YAML |
+
+## Scan options
+
+`lint` and `security` accept the same options. See `--help` for the
+authoritative text.
+
+| Option | Values | Default | Description |
+| --- | --- | --- | --- |
+| `--config <FILE>` | YAML path | None; built-in defaults | Explicit configuration; no automatic discovery |
+| `--fail-on <LEVEL>` | `error`, `warning`, `none` | `error` or YAML `fail-on` | Failure threshold; analysis errors still fail |
+| `-v`, `--verbose` | Flag | Off | Print individual findings before the summary |
+| `--format <FORMAT>` | `gitlab-code-quality` (alias `gitlab`), `sarif`; `gitlab-sast` for `security` only | None | CI report format; requires `--output` |
+| `--output <FILE>` | File path | None | Report destination (overwritten); requires `--format` |
 
 ## Rules and configuration
 
@@ -55,29 +80,16 @@ both rule categories. Without a file, it shows the built-in defaults.
 `lint`. `sast` remains an alias for the primary `security` command.
 
 All rules in the selected command are enabled by default, with their default
-severities. `lint` rules check compiled-code separation, saved LabVIEW version
-bounds (default minimum `20.0`, no maximum), file descriptions, VI debugging
-status, and saved block diagram breakpoints. The `no-breakpoints` rule defaults to
-`error` severity, so findings fail the default threshold. Other built-in rules
-default to `warning`, which does not fail the default `error` threshold.
-The `debugging-status` rule flags debugging-enabled VIs by default.
-Set its YAML option `fail-when: disabled` to flag the opposite state.
-The `saved-version` rule accepts inclusive `minimum-version` and
-`maximum-version` YAML options. Setting only a maximum applies no minimum.
-`security` uses a separate rule registry and its own section in the shared
-configuration file. Its
-`hardcoded-secret-default` rule flags credentials stored in VI string
-defaults and scalar diagram string constants: values of credential-named
-controls or constants, key/value assignments, URL credentials, private keys,
-and well-known token formats. `system-exec-command-input` reviews front-panel
-control influence on NI System Exec's command line through direct wires or
-Concatenate Strings. Unsupported command paths are analysis errors, not
-passing checks. HTTP rules review control-influenced URLs, URLs without a
-proven HTTPS scheme, and explicitly disabled server verification. Unsupported
-input paths are analysis errors. SAST findings
-indicate content that needs review, not confirmed
-exploitable vulnerabilities. See the
-[security rule reference](sast-rules.md#hardcoded-secret-default).
+severities. `lint` and `security` use separate rule registries and separate
+sections of the shared configuration file. Only `no-breakpoints` and
+`orphaned-vi` default to `error`, which fails the default threshold; every
+other rule defaults to `warning`. See [quality rules](quality-rules.md#rules)
+and [security rules](sast-rules.md#rules) for each rule's applicable files,
+options, and limitations, and the
+[rule defaults table](configuration.md#rule-defaults) for severities.
+Security findings indicate content that needs review, not confirmed
+exploitable vulnerabilities. Unsupported input paths in security rules are
+analysis errors, not passing checks.
 
 Without `--config`, WireLint uses built-in defaults; no YAML file is required.
 All rules are enabled, the failure threshold is `error`, and no folders are

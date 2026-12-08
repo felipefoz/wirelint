@@ -4,6 +4,14 @@ Download packages from [GitHub Releases](https://github.com/felipefoz/wire-lint/
 Installers are provided for x64 Windows and x86_64 Debian/Ubuntu Linux. Rust and
 LabVIEW are not required to run WireLint.
 
+## Packages
+
+| Platform | Package | Install scope |
+| --- | --- | --- |
+| Windows x64 | `wirelint-x86_64-pc-windows-msvc.msi` | Current user; no administrator access |
+| Debian/Ubuntu x86_64 | `wirelint_amd64.deb` | System; requires `sudo` |
+| Any supported platform | ZIP or tar archive | Portable; no installer |
+
 ## Windows
 
 Download and run `wirelint-x86_64-pc-windows-msvc.msi`. It installs for the

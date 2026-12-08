@@ -11,7 +11,7 @@ WireLint is a command-line tool with user-configurable rules, exclusions, and re
 
 - Keep user-facing documentation in `docs/user-guide/`, separate from `docs/decisions/`.
 - Keep the README concise, with the project overview and links to user documentation.
-- Keep quick-start commands in the CLI guide and link to it from the README so usage examples have one maintained location.
+- Keep the full command and option reference in the CLI guide. The README holds a short quick start of the main commands and links to the CLI guide for details, so the complete reference has one maintained location.
 - Add user-guide pages as the CLI takes shape: getting started, CLI reference, configuration, rules, and reports.
 - Use Clap to define the CLI and derive its `--help` text from those definitions.
 - When CLI options, defaults, configuration, reports, or exit behavior change, update the help text, relevant user documentation, and tests in the same change.
@@ -19,6 +19,7 @@ WireLint is a command-line tool with user-configurable rules, exclusions, and re
 
 ## Consequences
 
-- Do not duplicate the full CLI reference in the README or decision records.
+- Do not duplicate the full CLI reference in the README or decision records; the README quick start lists only the main commands.
 - Keep examples and documented defaults aligned with the implementation.
 - Create guide pages when the corresponding CLI behavior is defined, rather than documenting unsettled details.
+- [Decision 0048](0048-user-documentation-format.md) defines the required structure of user-guide pages.

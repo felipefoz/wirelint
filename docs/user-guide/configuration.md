@@ -63,6 +63,10 @@ select the checks and levels for your project. It excludes folders named
 
 ## Schema
 
+The schema lists every rule; the
+[configuration template](../wirelint.example.yaml) holds the same keys with
+comments.
+
 ```yaml
 version: 1
 fail-on: error
@@ -78,6 +82,10 @@ lint:
       enabled: true
       severity: warning
       minimum-version: '20.0'
+      maximum-version: '21.0'
+    file-description:
+      enabled: true
+      severity: warning
     debugging-status:
       enabled: true
       severity: warning
@@ -85,12 +93,51 @@ lint:
     no-breakpoints:
       enabled: true
       severity: error
+    auto-error-handling:
+      enabled: true
+      severity: warning
+    password-set:
+      enabled: true
+      severity: warning
+    orphaned-vi:
+      enabled: true
+      severity: error
+    class-mutation-history:
+      enabled: true
+      severity: warning
+    terminal-style:
+      enabled: true
+      severity: warning
+      preferred-style: data-type
+    connector-pane-pattern:
+      enabled: true
+      severity: warning
+      allowed-patterns:
+        - 4x2x2x4
+    path-usage:
+      enabled: true
+      severity: warning
+      targets: [windows, linux]
 security:
   rules:
     hardcoded-secret-default:
       enabled: true
       severity: warning
+    system-exec-command-input:
+      enabled: true
+      severity: warning
+    http-control-url:
+      enabled: true
+      severity: warning
+    http-plaintext-url:
+      enabled: true
+      severity: warning
+    http-server-verification:
+      enabled: true
+      severity: warning
 ```
+
+### Top-level keys
 
 | Key | Accepted values | Default |
 | --- | --- | --- |
@@ -99,13 +146,48 @@ security:
 | `exclude-folders` | List of literal folder names | `[]` (no exclusions) |
 | `lint.rules` | Mapping of lint rule IDs to option mappings | No overrides |
 | `security.rules` | Mapping of security rule IDs to option mappings | No overrides |
+
+### Shared rule options
+
+| Key | Accepted values | Default |
+| --- | --- | --- |
 | `<category>.rules.<id>.enabled` | YAML Boolean | `true` |
 | `<category>.rules.<id>.severity` | `info`, `warning`, `error` | Rule default |
+
+### Rule defaults
+
+| Rule | Category | Default severity |
+| --- | --- | --- |
+| `separate-compiled-code` | `lint` | `warning` |
+| `saved-version` | `lint` | `warning` |
+| `file-description` | `lint` | `warning` |
+| `debugging-status` | `lint` | `warning` |
+| `no-breakpoints` | `lint` | `error` |
+| `auto-error-handling` | `lint` | `warning` |
+| `password-set` | `lint` | `warning` |
+| `orphaned-vi` | `lint` | `error` |
+| `class-mutation-history` | `lint` | `warning` |
+| `terminal-style` | `lint` | `warning` |
+| `connector-pane-pattern` | `lint` | `warning` |
+| `path-usage` | `lint` | `warning` |
+| `hardcoded-secret-default` | `security` | `warning` |
+| `system-exec-command-input` | `security` | `warning` |
+| `http-control-url` | `security` | `warning` |
+| `http-plaintext-url` | `security` | `warning` |
+| `http-server-verification` | `security` | `warning` |
+
+### Rule-specific options
+
+Rules not listed here accept only the shared options.
+
+| Key | Accepted values | Default |
+| --- | --- | --- |
 | `lint.rules.saved-version.minimum-version` | Quoted `major.minor` string | `'20.0'` if neither bound is set; otherwise no implicit minimum |
 | `lint.rules.saved-version.maximum-version` | Quoted `major.minor` string | No maximum |
 | `lint.rules.debugging-status.fail-when` | `enabled`, `disabled` | `enabled` |
+| `lint.rules.terminal-style.preferred-style` | `data-type`, `icon` | `data-type` |
 | `lint.rules.connector-pane-pattern.allowed-patterns` | Nonempty list of pattern names (see [quality rules](quality-rules.md#connector-pane-pattern)) | Required; no default, rule is inert until set |
-| `lint.rules.no-breakpoints` | Common `enabled` and `severity` options only | Enabled, `error` |
+| `lint.rules.path-usage.targets` | List of `windows`, `linux`, or both | `[windows, linux]` |
 
 Fields may be omitted. An omitted rule remains enabled; an empty category rule
 map does not disable built-ins. An empty options mapping also retains defaults.

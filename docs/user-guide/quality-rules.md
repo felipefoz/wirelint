@@ -13,18 +13,39 @@ For security analysis rules, see the separate
 
 ## Rules
 
-- [separate-compiled-code](#separate-compiled-code)
-- [file-description](#file-description)
-- [saved-version](#saved-version)
-- [debugging-status](#debugging-status)
-- [no-breakpoints](#no-breakpoints)
-- [auto-error-handling](#auto-error-handling)
-- [password-set](#password-set)
-- [orphaned-vi](#orphaned-vi)
-- [class-mutation-history](#class-mutation-history)
-- [terminal-style](#terminal-style)
-- [connector-pane-pattern](#connector-pane-pattern)
-- [path-usage](#path-usage)
+| Rule | Default severity | Applies to | Checks |
+| --- | --- | --- | --- |
+| [`separate-compiled-code`](#separate-compiled-code) | `warning` | VI-family, `.ctl`, XML containers | Compiled code is separate from source |
+| [`file-description`](#file-description) | `warning` | VI-family, `.ctl`, XML containers | A native description is present |
+| [`saved-version`](#saved-version) | `warning` | VI-family, `.ctl`, XML containers | Saved LabVIEW release is within bounds |
+| [`debugging-status`](#debugging-status) | `warning` | VIs and templates | **Allow debugging** is not enabled |
+| [`no-breakpoints`](#no-breakpoints) | `error` | VIs and templates | No saved block diagram breakpoints |
+| [`auto-error-handling`](#auto-error-handling) | `warning` | VIs and templates | Automatic error handling is off |
+| [`password-set`](#password-set) | `warning` | VIs and templates | No VI password is set |
+| [`orphaned-vi`](#orphaned-vi) | `error` | VIs and templates | The owning library lists the VI |
+| [`class-mutation-history`](#class-mutation-history) | `warning` | `.lvclass` | No mutation-history content |
+| [`terminal-style`](#terminal-style) | `warning` | VIs and templates | Terminals share one display style |
+| [`connector-pane-pattern`](#connector-pane-pattern) | `warning` | VIs and templates | Connector pane uses an allowed pattern |
+| [`path-usage`](#path-usage) | `warning` | VIs and templates | Scalar paths are not empty, absolute, or nonportable |
+
+*VI-family* means `.vi`, `.vit`, and `.vim`; *VIs and templates* is the same
+set. *XML containers* are `.lvproj`, `.lvlib`, and `.lvclass`. Every rule
+accepts the shared `enabled` and `severity` options, and the order above is the
+built-in registry order.
+
+## Rule section format
+
+Each rule section below follows the same layout, so keep it when adding or
+changing a rule:
+
+1. A one-paragraph summary of what the rule requires or reports.
+2. A **Setting / Value** table with default enablement, default severity,
+   applicable file types, and rule-specific options.
+3. An **Option / Accepted values / Default** table when the rule has
+   rule-specific options.
+4. A YAML configuration example.
+5. A verbose finding example in a `text` block.
+6. Subsections for how the setting is read, limitations, and analysis errors.
 
 ## Execution order
 
@@ -129,35 +150,6 @@ explicitly skipped too. Descriptions are read and validated even when
 `file-description` is disabled, because directives may skip other enabled rules.
 If all rules are disabled, files are still not read.
 
-## `path-usage`
-
-Warns about ordinary scalar path constants that are empty, scalar path
-constants and front-panel defaults that are absolute, and relative path
-components with invalid target-platform syntax. Dedicated Empty Path and
-Not a Path nodes are allowed, as are relative paths and LabVIEW's Not a Path
-value. The rule does not check whether a file exists.
-
-```yaml
-rules:
-  path-usage:
-    enabled: true
-    severity: warning
-    targets: [windows, linux]
-```
-
-`targets` accepts `windows`, `linux`, or both. Both are checked by default;
-syntax invalid on either selected platform is reported. Checks are independent
-of the host OS. Windows checks include forbidden characters, trailing spaces
-or periods, and reserved device names. Linux checks reject NUL and separators
-inside a component. Absolute paths are reported regardless of `targets`.
-
-This initial reader examines scalar `stdPath` objects in VI source heaps. It
-does not inspect path values inside arrays or clusters, string values converted
-to paths, or paths built at runtime. It includes saved indicator defaults.
-Malformed or unsupported path records produce an analysis error rather than
-an assumed valid path. A file produces at most one finding, with the first
-offending object and a count of additional values.
-
 ## `separate-compiled-code`
 
 Requires **Separate compiled code from source** to be enabled.
@@ -193,10 +185,11 @@ values, follow member references outside the scanned folder, or modify files.
 ### Configuration
 
 ```yaml
-rules:
-  separate-compiled-code:
-    enabled: true
-    severity: warning
+lint:
+  rules:
+    separate-compiled-code:
+      enabled: true
+      severity: warning
 ```
 
 The expected value is always true. Disable the rule to opt out; there is no
@@ -235,6 +228,21 @@ defaults to enabled with `warning` severity and applies to `.vi`, `.vit`,
 `.vim`, `.ctl`, `.lvclass`, `.lvlib`, and `.lvproj`. Context Help is not
 required.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim`, `.ctl`, `.lvclass`, `.lvlib`, `.lvproj` |
+| Rule-specific options | None |
+
+```yaml
+lint:
+  rules:
+    file-description:
+      enabled: true
+      severity: warning
+```
+
 The rule reads only the description belonging to the file itself:
 
 - **VI-family files**: the first string in the `STRG` resource is the owning
@@ -269,13 +277,26 @@ configured inclusive bounds. It defaults to a minimum of `20.0`, no maximum,
 and reports a `warning`. It applies to `.vi`, `.vit`, `.vim`, `.ctl`, `.lvproj`,
 `.lvclass`, and `.lvlib`.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim`, `.ctl`, `.lvproj`, `.lvclass`, `.lvlib` |
+| Rule-specific options | `minimum-version`, `maximum-version` |
+
+| Option | Accepted values | Default |
+| --- | --- | --- |
+| `minimum-version` | Quoted `major.minor` string | `'20.0'` if neither bound is set; otherwise no minimum |
+| `maximum-version` | Quoted `major.minor` string | No maximum |
+
 ```yaml
-rules:
-  saved-version:
-    enabled: true
-    severity: warning
-    minimum-version: '20.0'
-    maximum-version: '21.0'
+lint:
+  rules:
+    saved-version:
+      enabled: true
+      severity: warning
+      minimum-version: '20.0'
+      maximum-version: '21.0'
 ```
 
 Set either bound or both. With only `maximum-version`, no minimum applies;
@@ -287,6 +308,12 @@ Quote both version options: each must be a major.minor string, with a major from
 0 to 99 and a minor from 0 to 9. Comparison is numeric, not decimal or
 lexicographic. Patch, build, and prerelease stage are ignored. These bounds
 check saved release metadata; they do not guarantee runtime compatibility.
+
+Use `--verbose` to show findings:
+
+```text
+Old.vi: warning [saved-version]: Saved LabVIEW version 19.0 is below the minimum 20.0.
+```
 
 The former `minimum-saved-version` ID is rejected with a migration message.
 Rename its configuration key to `saved-version`; existing `minimum-version`
@@ -307,12 +334,24 @@ Checks the stored **Allow debugging** setting for `.vi`, `.vit`, and `.vim`
 files. The rule is enabled by default, reports `warning` findings, and flags
 debugging when it is enabled.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | `fail-when` |
+
+| Option | Accepted values | Default |
+| --- | --- | --- |
+| `fail-when` | `enabled`, `disabled` | `enabled` |
+
 ```yaml
-rules:
-  debugging-status:
-    enabled: true
-    severity: warning
-    fail-when: enabled
+lint:
+  rules:
+    debugging-status:
+      enabled: true
+      severity: warning
+      fail-when: enabled
 ```
 
 Set `fail-when: disabled` to flag VIs with debugging disabled instead.
@@ -347,6 +386,13 @@ with `error` severity, so findings fail the default CI threshold. It applies
 to VI and VI-template files (`.vi`, `.vit`, `.vim`); controls and XML
 containers have no applicable breakpoint state and are skipped.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `error` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | None |
+
 The rule reads the LVSR **Breakpoints Set** flag in the saved VI state
 (payload word at offset 24, mask `0x20000000`). It detects the saved flag, not
 individual breakpoint locations, and does not modify the VI. Remove saved
@@ -354,10 +400,11 @@ breakpoints in LabVIEW before committing. The rule has no specific options;
 use the common `enabled` and `severity` options to override its defaults.
 
 ```yaml
-rules:
-  no-breakpoints:
-    enabled: true
-    severity: error
+lint:
+  rules:
+    no-breakpoints:
+      enabled: true
+      severity: error
 ```
 
 Use `--verbose` to show findings:
@@ -374,6 +421,13 @@ fail the default CI threshold. Global and polymorphic VIs have no executable
 diagram of their own and are skipped, even when the saved flag is enabled.
 Controls and XML project, library, and class files are also skipped.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | None |
+
 The rule reads bit 29 (`0x20000000`) of the LVSR `viFlags2` word at payload
 offset 8. The big-endian `viType` field at LVSR payload offset 34 identifies
 global (`4`) and polymorphic (`11`) VIs. Other VI types retain the flag check.
@@ -382,10 +436,11 @@ Properties > Execution. Disable that setting in LabVIEW and save the VI to
 resolve a finding. WireLint does not change the setting.
 
 ```yaml
-rules:
-  auto-error-handling:
-    enabled: true
-    severity: warning
+lint:
+  rules:
+    auto-error-handling:
+      enabled: true
+      severity: warning
 ```
 
 Use `--verbose` to show findings:
@@ -400,16 +455,24 @@ Warns when a VI or VI template has a password set. The rule is enabled by
 default with `warning` severity and applies to `.vi`, `.vit`, and `.vim`; it
 does not apply to controls or XML project/library/class files.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | None |
+
 The reader checks the VI's `BDPW` password-hash resource against LabVIEW's
 empty-password hash marker. It does not reveal, retain, or validate a password.
 If the resource is absent, the VI is treated as having no password. Malformed
 password metadata is an analysis error when this rule is enabled.
 
 ```yaml
-rules:
-  password-set:
-    enabled: true
-    severity: warning
+lint:
+  rules:
+    password-set:
+      enabled: true
+      severity: warning
 ```
 
 Use `--verbose` to show findings:
@@ -424,6 +487,13 @@ Rejects a VI that has an owning-library link but is not listed as a member by
 that library. The rule is enabled by default with `error` severity and applies
 to VI and VI-template files (`.vi`, `.vit`, `.vim`), not controls.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `error` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | None |
+
 WireLint reads the VI's `VILB` entry in its `LIvi` linker table and compares its
 relative `PTH0` owner path with the `.lvlib` files discovered in the same scan.
 Owner paths are relative to the VI file, with each empty `PTH0` component
@@ -437,10 +507,11 @@ without rejecting the library or its other members. Explicitly empty URLs
 remain analysis errors; other member URL handling is unchanged.
 
 ```yaml
-rules:
-  orphaned-vi:
-    enabled: true
-    severity: error
+lint:
+  rules:
+    orphaned-vi:
+      enabled: true
+      severity: error
 ```
 
 Use `--verbose` to show findings:
@@ -459,11 +530,19 @@ the `LVClass` root with `Name="NI.LVClass.Geneology"` and `Type="Xml"`. The
 rule is enabled by default with `warning` severity.
 Projects, libraries, and VI-family files do not apply and produce no findings.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.lvclass` |
+| Rule-specific options | None |
+
 ```yaml
-rules:
-  class-mutation-history:
-    enabled: true
-    severity: warning
+lint:
+  rules:
+    class-mutation-history:
+      enabled: true
+      severity: warning
 ```
 
 Nonempty text or child elements in the property produce a finding. An absent,
@@ -488,12 +567,24 @@ defaults to requiring data-type style, and applies to VI and VI-template
 files (`.vi`, `.vit`, `.vim`); controls have no block diagram and are
 skipped.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | `preferred-style` |
+
+| Option | Accepted values | Default |
+| --- | --- | --- |
+| `preferred-style` | `data-type`, `icon` | `data-type` |
+
 ```yaml
-rules:
-  terminal-style:
-    enabled: true
-    severity: warning
-    preferred-style: data-type
+lint:
+  rules:
+    terminal-style:
+      enabled: true
+      severity: warning
+      preferred-style: data-type
 ```
 
 Set `preferred-style: icon` to require icon style instead. This option
@@ -526,13 +617,25 @@ pane editor. The rule is enabled by default with `warning` severity and
 applies to VI and VI-template files (`.vi`, `.vit`, `.vim`). Controls and
 global and polymorphic VIs have no connector pane and are skipped.
 
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | `allowed-patterns` |
+
+| Option | Accepted values | Default |
+| --- | --- | --- |
+| `allowed-patterns` | Nonempty list of [pattern names](#allowed-pattern-names) | None; the rule is inert until set |
+
 ```yaml
-rules:
-  connector-pane-pattern:
-    enabled: true
-    severity: warning
-    allowed-patterns:
-      - "4x2x2x4"
+lint:
+  rules:
+    connector-pane-pattern:
+      enabled: true
+      severity: warning
+      allowed-patterns:
+        - "4x2x2x4"
 ```
 
 `allowed-patterns` is required and must name at least one pattern from the
@@ -591,6 +694,53 @@ descriptor identifies a VI without a connector pane. See
 [decision 0034](../decisions/0034-pane-less-vi-descriptors.md) and
 [decision 0024](../decisions/0024-connector-pane-pattern-rule.md) for the
 format research. WireLint does not change the VI's connector pane.
+
+## `path-usage`
+
+Warns about ordinary scalar path constants that are empty, scalar path
+constants and front-panel defaults that are absolute, and relative path
+components with invalid target-platform syntax. Dedicated Empty Path and
+Not a Path nodes are allowed, as are relative paths and LabVIEW's Not a Path
+value. The rule does not check whether a file exists.
+
+| Setting | Value |
+| --- | --- |
+| Default enablement | Enabled |
+| Default severity | `warning` |
+| Applies to | `.vi`, `.vit`, `.vim` |
+| Rule-specific options | `targets` |
+
+| Option | Accepted values | Default |
+| --- | --- | --- |
+| `targets` | List of `windows`, `linux`, or both | `[windows, linux]` |
+
+```yaml
+lint:
+  rules:
+    path-usage:
+      enabled: true
+      severity: warning
+      targets: [windows, linux]
+```
+
+Both targets are checked by default;
+syntax invalid on either selected platform is reported. Checks are independent
+of the host OS. Windows checks include forbidden characters, trailing spaces
+or periods, and reserved device names. Linux checks reject NUL and separators
+inside a component. Absolute paths are reported regardless of `targets`.
+
+Findings name the first offending object, for example:
+
+```text
+Example.vi: warning [path-usage]: path constant "Config": absolute path. Use a portable relative path or construct the path at runtime.
+```
+
+This initial reader examines scalar `stdPath` objects in VI source heaps. It
+does not inspect path values inside arrays or clusters, string values converted
+to paths, or paths built at runtime. It includes saved indicator defaults.
+Malformed or unsupported path records produce an analysis error rather than
+an assumed valid path. A file produces at most one finding, with the first
+offending object and a count of additional values.
 
 ## Adding a built-in rule
 
