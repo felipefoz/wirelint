@@ -315,6 +315,16 @@ let out = rsrc.write();                       // untouched sections reproduced e
   `Rsrc`. WireLint keeps `FileFacts` assembly (`FactOptions`), dataflow
   analysis, and `#wirelint-ignore` suppression directives. CI now runs tests
   and Clippy with `--workspace`.
+- WireLint uses the shared graph and path-kind types directly. The shared
+  crate's flattened-default reader reports individual malformed, unsupported,
+  or over-limit controls alongside successfully decoded values. WireLint
+  retains decision 0030's policy of skipping those controls. Its remaining
+  format modules assemble analysis facts or apply WireLint policy; the `VILB`
+  owner lookup still searches raw link bytes and needs a behavior-preserving
+  migration to a typed link API. Format tests that depend on WireLint's fixture
+  corpus remain in WireLint. The shared crate has a format-reference summary;
+  the root notices retain the detailed research. The crate includes its MIT
+  license in its own package.
 
 ### Environment
 - Reference repositories are in `.reference-repos/` (untracked), at the
@@ -327,9 +337,13 @@ let out = rsrc.write();                       // untouched sections reproduced e
    crate on a branch and running its `linkfix` tests (adding any missing
    per-kind link writers such as class-API / .NET tail reflow and `edit_blocks`
    needed by lvpm).
-2. Verify `dist-workspace.toml`, release packaging, and `cargo llms-txt` for
-   the workspace layout, and consolidate format-research notices in
-   `lv-file-format`.
+2. Verify `dist-workspace.toml` and release packaging for the workspace layout.
+   The detailed format-research notices still need to move into `lv-file-format`
+   before it can be separated from this repository.
+3. Replace WireLint's raw `VILB` search with a typed link lookup only after
+   checking its behavior on existing fixtures and unsupported link kinds.
+   Move or replace the shared crate's corpus-dependent tests before separating
+   its repository.
 
 ### Open items to confirm before relying on them
 - Class-link version gates (16, 20) and the nested type-descriptor size rule:

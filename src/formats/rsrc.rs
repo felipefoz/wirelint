@@ -81,7 +81,7 @@ pub(super) fn read_directives(bytes: &[u8]) -> io::Result<Vec<super::Directive>>
         let name = source.name();
         let section = block.single_section().map_err(io::Error::from)?;
         let heap = super::heap::read_heap(name, section)?;
-        let parsed = super::heap::suppression::parse(&heap, source)
+        let parsed = super::suppression::parse(&heap, source)
             .map_err(|error| invalid(format!("{name} bookmark: {error}")))?;
         if source == super::SourceHeap::Diagram {
             panel_targets.extend(
@@ -98,7 +98,7 @@ pub(super) fn read_directives(bytes: &[u8]) -> io::Result<Vec<super::Directive>>
         }
     }
     if !panel_targets.is_empty() {
-        super::heap::suppression::validate_panel_targets(
+        super::suppression::validate_panel_targets(
             panel
                 .as_deref()
                 .ok_or_else(|| invalid("missing front-panel heap for bookmark target"))?,
@@ -150,9 +150,7 @@ pub(super) fn read_path_values(bytes: &[u8]) -> io::Result<Vec<super::PathValue>
 /// `None` means no source diagram is available, not an empty or safe graph.
 /// Controls, unsupported heap variants, duplicate heaps and malformed resources
 /// return `InvalidData`. Graph issues remain available to the caller.
-pub(super) fn read_diagram_graph(
-    bytes: &[u8],
-) -> io::Result<Option<super::heap::graph::DiagramGraph>> {
+pub(super) fn read_diagram_graph(bytes: &[u8]) -> io::Result<Option<super::DiagramGraph>> {
     let rsrc = Rsrc::parse(bytes).map_err(io::Error::from)?;
     if !rsrc.is_vi() {
         return Err(invalid("diagram graph requires a VI resource"));
@@ -214,15 +212,18 @@ pub(super) fn read_facts_with_options(
         (is_vi && !lvsr.is_global() && !lvsr.is_polymorphic()).then(|| lvsr.auto_error_handling());
 
     let file_version = if options.version || options.description || options.default_strings {
-        let version = lvsr.version().map_err(io::Error::from)?;
-        Some(Version {
-            major: version.major,
-            minor: version.minor,
-        })
+        Some(lvsr.version().map_err(io::Error::from)?)
     } else {
         None
     };
-    let saved_version = options.version.then_some(file_version).flatten();
+    let saved_version = options
+        .version
+        .then_some(file_version)
+        .flatten()
+        .map(|version| Version {
+            major: version.major,
+            minor: version.minor,
+        });
 
     let (bookmarks, terminal_icon_styles, diagram_string_values) = if is_vi {
         if rsrc.block(b"BDHP").map_err(io::Error::from)?.is_some()
@@ -310,9 +311,13 @@ pub(super) fn read_facts_with_options(
                 .vctp()
                 .map_err(|error| invalid(format!("VCTP type pool: {error}")))?
                 .ok_or_else(|| invalid("missing VCTP consolidated type pool"))?;
-            Some(super::typed_data::read_default_strings(
-                &types, dthp, &controls, version,
-            )?)
+            // Controls are independent; the rule intentionally skips values
+            // it cannot decode, as specified by decision 0030.
+            Some(
+                lv_file_format::read_default_strings(&types, dthp, &controls, version)
+                    .map_err(io::Error::from)?
+                    .values,
+            )
         }
     } else {
         None

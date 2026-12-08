@@ -2,23 +2,32 @@
 
 mod call_links;
 mod heap;
-mod path_values;
 mod rsrc;
-mod typed_data;
+mod suppression;
 mod xml;
 
 pub(crate) use call_links::CallLink;
 pub use heap::DiagramStringConstant;
-pub(crate) use heap::graph::DiagramGraph;
+pub use lv_file_format::DefaultStringValue;
 #[cfg(test)]
-pub(crate) use heap::graph::GraphIssue;
-pub(crate) use heap::graph::GraphObject;
-pub use heap::suppression::{Directive, ObjectId, SourceHeap};
-pub use path_values::{PathKind, PathValue};
-pub use typed_data::DefaultStringValue;
+pub(crate) use lv_file_format::GraphIssue;
+pub use lv_file_format::PathKind;
+pub(crate) use lv_file_format::{DiagramGraph, GraphObject};
+pub use suppression::{Directive, ObjectId, SourceHeap};
 
 use std::io;
 use std::path::{Path, PathBuf};
+
+/// One scalar path value and the source object that owns it.
+#[derive(Clone, Debug)]
+pub struct PathValue {
+    pub object: Option<ObjectId>,
+    pub label: Option<Vec<u8>>,
+    pub constant: bool,
+    pub kind: PathKind,
+    /// Path components retain their original bytes, including non-UTF-8 data.
+    pub components: Vec<Vec<u8>>,
+}
 
 /// Resolves VI comment arrows; XML description directives remain file-wide.
 ///
@@ -51,7 +60,7 @@ pub fn read_directives(
 ///
 /// Missing source is `None`; unresolved connections are graph issues, not proof
 /// of safety. This foundation does not resolve callees or perform taint analysis.
-pub fn read_diagram_graph(bytes: &[u8]) -> io::Result<Option<heap::graph::DiagramGraph>> {
+pub fn read_diagram_graph(bytes: &[u8]) -> io::Result<Option<DiagramGraph>> {
     rsrc::read_diagram_graph(bytes)
 }
 

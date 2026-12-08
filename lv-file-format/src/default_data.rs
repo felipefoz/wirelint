@@ -5,13 +5,10 @@
 //! TypeID. `DTHP` maps heap TypeIDs onto a slice of the `VCTP` consolidated type
 //! pool. This reader resolves each control's Type Descriptor, walks its
 //! flattened value, and records every string it contains with the labels on its
-//! path. Controls are independent, so a control whose type this reader cannot
-//! decode is skipped without affecting the others.
+//! path. Controls are independent; undecodable values are reported separately
+//! so consumers can choose how to handle them.
 
-use super::heap::ControlDefault;
-use super::{Version, invalid, rsrc};
-use lv_file_format::{Dthp, Vctp, vctp};
-use std::io;
+use crate::{ControlDefault, Dthp, Error, ObjectId, Result, Vctp, Version, vctp};
 
 const MAX_WALK_NODES: usize = 1_000_000;
 const MAX_NESTING_DEPTH: usize = 128;
@@ -22,7 +19,7 @@ const MAX_LABEL_SEARCH: usize = 256;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DefaultStringValue {
     /// Owning front-panel control, including for strings nested in its value.
-    pub object: Option<super::ObjectId>,
+    pub object: Option<ObjectId>,
     /// One-based `VCTP` top-level type index of the control holding the value.
     pub type_index: usize,
     /// Cluster/array element indexes from the control's value to this string.
@@ -34,23 +31,31 @@ pub struct DefaultStringValue {
     pub bytes: Vec<u8>,
 }
 
+/// Decoded strings and errors for individual controls that could not be decoded.
+#[derive(Debug, Default)]
+pub struct DefaultStrings {
+    pub values: Vec<DefaultStringValue>,
+    /// Zero-based index into the supplied controls and its decoding error.
+    pub undecodable: Vec<(usize, Error)>,
+}
+
 /// Decodes the string defaults of front-panel controls.
 ///
 /// `dthp` is the `DTHP` block's `(count, index_shift)` slice of `VCTP`.
-/// Malformed `VCTP` data or a control TypeID outside that slice is an
-/// `InvalidData` error; a control whose value uses an unsupported type, or
-/// does not match its type, is skipped.
-pub(super) fn read_default_strings(
+/// A control TypeID outside the slice or top-level type list is an error.
+/// Unsupported, malformed, or trailing control values are reported in
+/// `undecodable` without preventing other controls from being decoded.
+pub fn read_default_strings(
     types: &Vctp,
     dthp: Dthp,
     controls: &[ControlDefault],
     version: Version,
-) -> io::Result<Vec<DefaultStringValue>> {
+) -> Result<DefaultStrings> {
     let flat_offsets = types.flat_offsets();
     let top_level = types.top_level();
     let raw_types = types.raw();
-    let mut output = Vec::new();
-    for control in controls {
+    let mut output = DefaultStrings::default();
+    for (control_index, control) in controls.iter().enumerate() {
         if control.type_id == 0 || control.type_id > dthp.count {
             return Err(invalid(
                 "FPHb control TypeID is outside the DTHP type slice",
@@ -78,7 +83,16 @@ pub(super) fn read_default_strings(
             &mut 0,
             0,
         );
-        if decoded.is_ok() && cursor == control.data.len() {
+        let decoded = decoded.and_then(|()| {
+            if cursor == control.data.len() {
+                Ok(())
+            } else {
+                Err(Error::malformed("trailing bytes in default value"))
+            }
+        });
+        if let Err(error) = decoded {
+            output.undecodable.push((control_index, error));
+        } else {
             for value in &mut strings {
                 value.object = control.object;
             }
@@ -87,7 +101,7 @@ pub(super) fn read_default_strings(
                     value.labels[0].clone_from(label);
                 }
             }
-            output.append(&mut strings);
+            output.values.append(&mut strings);
         }
     }
     Ok(output)
@@ -114,12 +128,12 @@ fn walk_fill(
     output: &mut Vec<DefaultStringValue>,
     budget: &mut usize,
     depth: usize,
-) -> io::Result<()> {
+) -> Result<()> {
     *budget = budget
         .checked_add(1)
-        .ok_or_else(|| invalid("default value traversal budget overflow"))?;
+        .ok_or_else(|| Error::limit("default value traversal budget overflow"))?;
     if *budget > MAX_WALK_NODES || depth > MAX_NESTING_DEPTH {
-        return Err(invalid(
+        return Err(Error::limit(
             "default value nesting or element count exceeds the limit",
         ));
     }
@@ -148,7 +162,8 @@ fn walk_fill(
             },
         ),
         0x30 | 0x33 | 0x37 => {
-            let bytes = super::read_flattened_string(data, cursor)?.to_vec();
+            let length = read_u32(data, cursor)?;
+            let bytes = take(data, cursor, length)?.to_vec();
             output.push(DefaultStringValue {
                 object: None,
                 type_index: walk.type_index,
@@ -171,9 +186,9 @@ fn walk_fill(
                 let length = read_u32(data, cursor)? & 0x7fff_ffff;
                 element_count = element_count
                     .checked_mul(length)
-                    .ok_or_else(|| invalid("array element count overflow"))?;
+                    .ok_or_else(|| Error::limit("array element count overflow"))?;
                 if element_count > MAX_WALK_NODES {
-                    return Err(invalid("array element count exceeds the limit"));
+                    return Err(Error::limit("array element count exceeds the limit"));
                 }
             }
             for index in 0..element_count {
@@ -191,7 +206,7 @@ fn walk_fill(
             }
             Ok(())
         }
-        kind => Err(invalid(format!(
+        kind => Err(Error::unsupported(format!(
             "unsupported TypeDesc kind 0x{kind:02x} in a default value"
         ))),
     };
@@ -215,7 +230,7 @@ struct TypeDescriptor {
 
 /// Reads the structural fields needed to walk a cluster or array, plus the
 /// descriptor's label when its `HasLabel` flag is set.
-fn descriptor(types: &[u8], offsets: &[usize], index: usize) -> io::Result<TypeDescriptor> {
+fn descriptor(types: &[u8], offsets: &[usize], index: usize) -> Result<TypeDescriptor> {
     let offset = *offsets
         .get(index)
         .ok_or_else(|| invalid("TypeDesc flat index is out of range"))?;
@@ -224,7 +239,7 @@ fn descriptor(types: &[u8], offsets: &[usize], index: usize) -> io::Result<TypeD
     let end = offset
         .checked_add(length)
         .ok_or_else(|| invalid("TypeDesc range overflow"))?;
-    rsrc::slice(types, offset, length)?;
+    slice(types, offset, length)?;
     let mut descriptor = TypeDescriptor {
         kind,
         dimensions: None,
@@ -235,12 +250,14 @@ fn descriptor(types: &[u8], offsets: &[usize], index: usize) -> io::Result<TypeD
         0x40 | 0xa0 => {
             let dimension_count = read_u16(types, &mut cursor)? as usize;
             if dimension_count > 32 {
-                return Err(invalid("array TypeDesc dimension count exceeds the limit"));
+                return Err(Error::limit(
+                    "array TypeDesc dimension count exceeds the limit",
+                ));
             }
             let dimension_bytes = dimension_count
                 .checked_mul(4)
                 .ok_or_else(|| invalid("array TypeDesc dimensions overflow"))?;
-            rsrc::slice(types, cursor, dimension_bytes)?;
+            slice(types, cursor, dimension_bytes)?;
             cursor += dimension_bytes;
             descriptor.dimensions = Some(dimension_count);
             descriptor
@@ -250,7 +267,9 @@ fn descriptor(types: &[u8], offsets: &[usize], index: usize) -> io::Result<TypeD
         0x50 => {
             let client_count = vctp::read_variable(types, &mut cursor)?;
             if client_count > vctp::MAX_VCTP_ENTRIES {
-                return Err(invalid("cluster TypeDesc client count exceeds the limit"));
+                return Err(Error::limit(
+                    "cluster TypeDesc client count exceeds the limit",
+                ));
             }
             for _ in 0..client_count {
                 descriptor
@@ -299,7 +318,7 @@ fn trailing_label(rest: &[u8]) -> &[u8] {
 }
 
 /// Resolves a one-based type index through VCTP's top-level list.
-fn top_level_type(top_level: &[usize], type_index: usize) -> io::Result<usize> {
+fn top_level_type(top_level: &[usize], type_index: usize) -> Result<usize> {
     if type_index == 0 {
         return Err(invalid("type index zero is invalid"));
     }
@@ -310,27 +329,43 @@ fn top_level_type(top_level: &[usize], type_index: usize) -> io::Result<usize> {
 }
 
 /// Reads one bounded big-endian 16-bit value and advances the cursor.
-fn read_u16(bytes: &[u8], cursor: &mut usize) -> io::Result<u16> {
+fn read_u16(bytes: &[u8], cursor: &mut usize) -> Result<u16> {
     let value = take(bytes, cursor, 2)?;
     Ok(u16::from_be_bytes([value[0], value[1]]))
 }
 
 /// Reads one bounded big-endian 32-bit value and advances the cursor.
-fn read_u32(bytes: &[u8], cursor: &mut usize) -> io::Result<usize> {
+fn read_u32(bytes: &[u8], cursor: &mut usize) -> Result<usize> {
     let value = take(bytes, cursor, 4)?;
-    Ok(u32::from_be_bytes(value.try_into().unwrap()) as usize)
+    usize::try_from(u32::from_be_bytes(
+        value.try_into().expect("four-byte slice"),
+    ))
+    .map_err(|_| Error::limit("default value length exceeds platform limit"))
 }
 
 /// Advances over a bounded value without interpreting its contents.
-fn skip(bytes: &[u8], cursor: &mut usize, length: usize) -> io::Result<()> {
+fn skip(bytes: &[u8], cursor: &mut usize, length: usize) -> Result<()> {
     take(bytes, cursor, length).map(|_| ())
 }
 
 /// Returns a bounded byte range and advances the cursor only on success.
-fn take<'a>(bytes: &'a [u8], cursor: &mut usize, length: usize) -> io::Result<&'a [u8]> {
-    let value = rsrc::slice(bytes, *cursor, length)?;
+fn take<'a>(bytes: &'a [u8], cursor: &mut usize, length: usize) -> Result<&'a [u8]> {
+    let value = slice(bytes, *cursor, length)?;
     *cursor += length;
     Ok(value)
+}
+
+fn slice(bytes: &[u8], offset: usize, length: usize) -> Result<&[u8]> {
+    let end = offset
+        .checked_add(length)
+        .ok_or_else(|| invalid("RSRC range overflow"))?;
+    bytes
+        .get(offset..end)
+        .ok_or_else(|| invalid("RSRC range is outside its containing region"))
+}
+
+fn invalid(message: impl Into<std::borrow::Cow<'static, str>>) -> Error {
+    Error::malformed(message)
 }
 
 #[cfg(test)]
@@ -340,6 +375,9 @@ mod tests {
     const VERSION: Version = Version {
         major: 24,
         minor: 0,
+        bugfix: 0,
+        stage: 4,
+        build: 0,
     };
 
     fn variable(value: usize) -> Vec<u8> {
@@ -394,8 +432,8 @@ mod tests {
         pool: &[u8],
         dthp: (usize, usize),
         controls: &[ControlDefault],
-    ) -> io::Result<Vec<DefaultStringValue>> {
-        let vctp = Vctp::parse(pool.to_vec()).map_err(io::Error::from)?;
+    ) -> Result<DefaultStrings> {
+        let vctp = Vctp::parse(pool.to_vec())?;
         read_default_strings(
             &vctp,
             Dthp {
@@ -425,7 +463,8 @@ mod tests {
                 control(3, string(b"hunter22")),
             ],
         )
-        .unwrap();
+        .unwrap()
+        .values;
         assert_eq!(
             values,
             vec![DefaultStringValue {
@@ -454,7 +493,9 @@ mod tests {
         let mut array = 2u32.to_be_bytes().to_vec();
         array.extend_from_slice(&string(b"x"));
         array.extend_from_slice(&string(b"yz"));
-        let values = defaults(&pool, (2, 1), &[control(1, cluster), control(2, array)]).unwrap();
+        let values = defaults(&pool, (2, 1), &[control(1, cluster), control(2, array)])
+            .unwrap()
+            .values;
         let located = values
             .iter()
             .map(|value| {
@@ -504,7 +545,7 @@ mod tests {
         named.label = Some(b"Settings".to_vec());
         let mut empty = control(1, string(b"fallback"));
         empty.label = Some(Vec::new());
-        let values = defaults(&pool, (2, 1), &[named, empty]).unwrap();
+        let values = defaults(&pool, (2, 1), &[named, empty]).unwrap().values;
         assert_eq!(
             values[0].labels,
             vec![b"Settings".to_vec(), b"Member".to_vec()]
@@ -513,14 +554,14 @@ mod tests {
     }
 
     #[test]
-    fn skips_controls_that_cannot_be_decoded_without_losing_others() {
+    fn reports_controls_that_cannot_be_decoded_without_losing_others() {
         let pool = type_pool(
             &[type_desc(0x30, &[0xff; 4]), type_desc(0x64, &[])],
             &[0, 1],
         );
         let mut trailing = string(b"ok");
         trailing.push(0);
-        let values = defaults(
+        let result = defaults(
             &pool,
             (2, 1),
             &[
@@ -532,9 +573,67 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            values.iter().map(|value| &value.bytes).collect::<Vec<_>>(),
+            result
+                .values
+                .iter()
+                .map(|value| &value.bytes)
+                .collect::<Vec<_>>(),
             vec![b"kept"]
         );
+        assert_eq!(result.undecodable.len(), 3);
+        assert!(matches!(result.undecodable[0], (0, Error::Unsupported(_))));
+        assert!(matches!(result.undecodable[1], (1, Error::Malformed(_))));
+        assert!(matches!(result.undecodable[2], (2, Error::Malformed(_))));
+    }
+
+    #[test]
+    fn reports_collection_limits_per_control() {
+        let pool = type_pool(
+            &[
+                type_desc(0x30, &[0xff; 4]),
+                type_desc(0x40, &[0, 1, 0xff, 0xff, 0xff, 0xff, 0, 0]),
+            ],
+            &[0, 1],
+        );
+        let result = defaults(
+            &pool,
+            (2, 1),
+            &[
+                control(2, 1_000_001u32.to_be_bytes().to_vec()),
+                control(1, string(b"kept")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(result.values[0].bytes, b"kept");
+        assert!(matches!(
+            result.undecodable.as_slice(),
+            [(0, Error::Limit(_))]
+        ));
+    }
+
+    #[test]
+    fn discards_partial_strings_from_a_malformed_control() {
+        let pool = type_pool(
+            &[
+                type_desc(0x30, &[0xff; 4]),
+                type_desc(0x50, &[0, 2, 0, 0, 0, 0]),
+            ],
+            &[0, 1],
+        );
+        let mut malformed_cluster = string(b"partial");
+        malformed_cluster.extend_from_slice(&[0, 0, 0, 4, b'x']);
+        let result = defaults(
+            &pool,
+            (2, 1),
+            &[control(2, malformed_cluster), control(1, string(b"kept"))],
+        )
+        .unwrap();
+        assert_eq!(result.values.len(), 1);
+        assert_eq!(result.values[0].bytes, b"kept");
+        assert!(matches!(
+            result.undecodable.as_slice(),
+            [(0, Error::Malformed(_))]
+        ));
     }
 
     #[test]
@@ -550,6 +649,7 @@ mod tests {
         assert!(
             defaults(&bad_cluster, (1, 1), &[control(1, Vec::new())])
                 .unwrap()
+                .values
                 .is_empty()
         );
     }

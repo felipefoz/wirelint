@@ -1,9 +1,6 @@
 //! WireLint adapter over `lv_file_format::heap` plus directive arrow resolution.
 
-pub(super) mod graph;
-pub(crate) mod suppression;
-
-use super::{PathKind, PathValue, invalid};
+use super::{PathValue, invalid};
 pub(super) use lv_file_format::ControlDefault;
 pub use lv_file_format::DiagramStringConstant;
 #[cfg(test)]
@@ -80,16 +77,15 @@ fn parse_paths(bytes: &[u8], diagram: bool) -> io::Result<Vec<PathValue>> {
             object: entry.object,
             label: entry.label,
             constant: entry.constant,
-            kind: match entry.path.kind {
-                lv_file_format::PathKind::Absolute => PathKind::Absolute,
-                lv_file_format::PathKind::Relative => PathKind::Relative,
-                lv_file_format::PathKind::NotAPath => PathKind::NotAPath,
-                lv_file_format::PathKind::Unc => PathKind::Unc,
-            },
+            kind: entry.path.kind,
             components: entry.path.components,
         })
         .collect())
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/diagram_graph.rs"]
+mod graph_tests;
 
 #[cfg(test)]
 fn parse_heap(bytes: &[u8]) -> io::Result<(Vec<Vec<u8>>, Vec<bool>)> {
@@ -117,14 +113,14 @@ fn parse_front_panel(bytes: &[u8]) -> io::Result<Vec<ControlDefault>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     fn node(heap: &mut Vec<u8>, tag: i32, scope: u8, class: Option<i16>, content: &[u8]) {
         node_with_uid(heap, tag, scope, class, None, content);
     }
 
-    pub(super) fn node_with_uid(
+    pub(in crate::formats) fn node_with_uid(
         heap: &mut Vec<u8>,
         tag: i32,
         scope: u8,

@@ -225,4 +225,24 @@ mod tests {
             Err(Error::limit("too many path components"))
         );
     }
+
+    #[test]
+    fn decodes_path_kinds_and_rejects_malformed_records() {
+        let empty = b"PTH0\0\0\0\x04\0\0\0\0";
+        assert_eq!(Pth::parse(empty).unwrap().kind, PathKind::Absolute);
+        let not_a_path = b"PTH0\0\0\0\x04\0\x02\0\0";
+        assert_eq!(Pth::parse(not_a_path).unwrap().kind, PathKind::NotAPath);
+        let relative = b"PTH0\0\0\0\x08\0\x01\0\x01\x03abc";
+        assert_eq!(Pth::parse(relative).unwrap().components, [b"abc".to_vec()]);
+        let utf8 = b"PTH2\0\0\0\x09rel \0\x03abc";
+        assert_eq!(Pth::parse(utf8).unwrap().kind, PathKind::Relative);
+        for bad in [
+            b"PTH0\0\0\0\x04\0\x01\0\x01".as_slice(),
+            b"PTH0\0\0\0\x08\0\x01\0\x01\x05abc",
+            b"PTH0\0\0\0\x04\0\x09\0\0",
+            b"PTH9\0\0\0\x04\0\0\0\0",
+        ] {
+            assert!(Pth::parse(bad).is_err());
+        }
+    }
 }

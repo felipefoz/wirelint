@@ -257,7 +257,7 @@ pub(in crate::formats) fn validate_panel_targets(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::node_with_uid as node;
+    use super::super::heap::tests::node_with_uid as node;
     use super::*;
 
     fn label(bytes: &mut Vec<u8>, attachment: Option<i16>, owned: bool) {
@@ -303,8 +303,22 @@ mod tests {
             Some(10),
             &[],
         );
-        node(&mut bytes, super::super::DDO, 0, Some(91), Some(11), &[]);
-        node(&mut bytes, super::super::DDO, 2, None, None, &[]);
+        node(
+            &mut bytes,
+            lv_file_format::heap::tags::DDO,
+            0,
+            Some(91),
+            Some(11),
+            &[],
+        );
+        node(
+            &mut bytes,
+            lv_file_format::heap::tags::DDO,
+            2,
+            None,
+            None,
+            &[],
+        );
         node(&mut bytes, ARRAY_ELEMENT, 2, None, None, &[]);
         node(&mut bytes, Z_PLANE_LIST, 2, None, None, &[]);
         node(&mut bytes, -7, 2, None, None, &[]);

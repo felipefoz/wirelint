@@ -2,6 +2,7 @@
 
 mod blocks;
 mod bytes;
+mod default_data;
 mod error;
 pub mod heap;
 pub mod links;
@@ -16,6 +17,7 @@ pub use blocks::{
     parse_strg_description,
 };
 pub use bytes::{Reader, Writer};
+pub use default_data::{DefaultStringValue, DefaultStrings, read_default_strings};
 pub use error::{Error, Result};
 pub use heap::graph::{DiagramGraph, GraphIssue, GraphObject, Signal};
 pub use heap::{

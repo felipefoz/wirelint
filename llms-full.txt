@@ -7,15 +7,15 @@
 **License:** MIT
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
-- clap (4.6.7) [features: derive]
-- serde_json (1)
-- lv-file-format
 - flate2 (1)
-- serde_yaml_ng (0.10)
-- sha2 (0.10)
 - serde (1) [features: derive]
+- sha2 (0.10)
+- serde_json (1)
+- serde_yaml_ng (0.10)
+- clap (4.6.7) [features: derive]
+- lv-file-format
 
-Generated: 2026-12-08 19:36:55 UTC<br>
+Generated: 2026-12-08 20:27:40 UTC<br>
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Table of Contents
@@ -56,35 +56,22 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 - impl Trace
 
-### src\formats\heap\graph.rs
-
-- pub use lv_file_format::GraphIssue
-- pub use lv_file_format::{DiagramGraph, GraphObject}
-
-### src\formats\heap\suppression.rs
-
-- pub use lv_file_format::{ObjectId, SourceHeap}
-- pub struct Directive
-
 ### src\formats\heap.rs
 
 - pub use lv_file_format::DiagramStringConstant
 
-### src\formats\path_values.rs
+### src\formats\suppression.rs
 
-- pub struct PathValue
-- pub enum PathKind
-
-### src\formats\typed_data.rs
-
-- pub struct DefaultStringValue
+- pub use lv_file_format::{ObjectId, SourceHeap}
+- pub struct Directive
 
 ### src\formats.rs
 
 - pub use heap::DiagramStringConstant
-- pub use heap::suppression::{Directive, ObjectId, SourceHeap}
-- pub use path_values::{PathKind, PathValue}
-- pub use typed_data::DefaultStringValue
+- pub use lv_file_format::DefaultStringValue
+- pub use lv_file_format::PathKind
+- pub use suppression::{Directive, ObjectId, SourceHeap}
+- pub struct PathValue
 - pub fn read_directives
 - pub fn read_diagram_graph
 - pub struct CallEvidence
@@ -525,33 +512,23 @@ impl<'a> Trace {
 
 
 
-## src\formats\call_links\tests.rs
-
-
 ## src\formats\call_links.rs
 
 
-## src\formats\heap\graph\tests.rs
+## src\formats\heap.rs
 
-
-## src\formats\heap\graph.rs
-
-### lv_file_format::GraphIssue
+### lv_file_format::DiagramStringConstant
 
 ```rust
-pub use lv_file_format::GraphIssue;
-```
-
-
-### lv_file_format::{DiagramGraph, GraphObject}
-
-```rust
-pub use lv_file_format::{DiagramGraph, GraphObject};
+pub use lv_file_format::DiagramStringConstant;
 ```
 
 
 
-## src\formats\heap\suppression.rs
+## src\formats\rsrc.rs
+
+
+## src\formats\suppression.rs
 
 ### lv_file_format::{ObjectId, SourceHeap}
 
@@ -573,69 +550,6 @@ pub struct Directive {
 Exact directive text with a resolved arrow target, or a file-wide scope.
 
 
-## src\formats\heap.rs
-
-### lv_file_format::DiagramStringConstant
-
-```rust
-pub use lv_file_format::DiagramStringConstant;
-```
-
-
-
-## src\formats\path_values.rs
-
-### PathValue
-
-```rust
-#[derive(Clone, Debug)]
-pub struct PathValue {
-    pub object: Option<super::ObjectId>,
-    pub label: Option<Vec<u8>>,
-    pub constant: bool,
-    pub kind: PathKind,
-    pub components: Vec<Vec<u8>>,
-}
-```
-
-One scalar path value and the source object that owns it.
-
-### PathKind
-
-```rust
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PathKind {
-    Absolute,
-    Relative,
-    NotAPath,
-    Unc,
-}
-```
-
-LabVIEW's stored path categories, independent of the scanning host.
-
-
-## src\formats\rsrc.rs
-
-
-## src\formats\typed_data.rs
-
-### DefaultStringValue
-
-```rust
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DefaultStringValue {
-    pub object: Option<super::ObjectId>,
-    pub type_index: usize,
-    pub field_path: Vec<usize>,
-    pub labels: Vec<Vec<u8>>,
-    pub bytes: Vec<u8>,
-}
-```
-
-A raw string default and its location among the VI's front-panel controls.
-
-
 ## src\formats\xml.rs
 
 
@@ -648,26 +562,41 @@ pub use heap::DiagramStringConstant;
 ```
 
 
-### heap::suppression::{Directive, ObjectId, SourceHeap}
+### lv_file_format::DefaultStringValue
 
 ```rust
-pub use heap::suppression::{Directive, ObjectId, SourceHeap};
+pub use lv_file_format::DefaultStringValue;
 ```
 
 
-### path_values::{PathKind, PathValue}
+### lv_file_format::PathKind
 
 ```rust
-pub use path_values::{PathKind, PathValue};
+pub use lv_file_format::PathKind;
 ```
 
 
-### typed_data::DefaultStringValue
+### suppression::{Directive, ObjectId, SourceHeap}
 
 ```rust
-pub use typed_data::DefaultStringValue;
+pub use suppression::{Directive, ObjectId, SourceHeap};
 ```
 
+
+### PathValue
+
+```rust
+#[derive(Clone, Debug)]
+pub struct PathValue {
+    pub object: Option<ObjectId>,
+    pub label: Option<Vec<u8>>,
+    pub constant: bool,
+    pub kind: PathKind,
+    pub components: Vec<Vec<u8>>,
+}
+```
+
+One scalar path value and the source object that owns it.
 
 ### read_directives
 
@@ -683,7 +612,7 @@ file-wide fallback. Unlinked front-panel labels do not supply directives.
 ### read_diagram_graph
 
 ```rust
-pub fn read_diagram_graph(bytes: &[u8]) -> io::Result<Option<heap::graph::DiagramGraph>>
+pub fn read_diagram_graph(bytes: &[u8]) -> io::Result<Option<DiagramGraph>>
 ```
 
 Extracts saved diagram topology on demand, without launching LabVIEW.

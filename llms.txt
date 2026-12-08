@@ -7,15 +7,15 @@
 **License:** MIT
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
-- clap (4.6.7) [features: derive]
-- serde_json (1)
-- lv-file-format
 - flate2 (1)
-- serde_yaml_ng (0.10)
-- sha2 (0.10)
 - serde (1) [features: derive]
+- sha2 (0.10)
+- serde_json (1)
+- serde_yaml_ng (0.10)
+- clap (4.6.7) [features: derive]
+- lv-file-format
 
-Generated: 2026-12-08 19:36:55 UTC<br>
+Generated: 2026-12-08 20:27:40 UTC<br>
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Core Documentation
@@ -62,35 +62,22 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 - impl Trace
 
-### src\formats\heap\graph.rs
-
-- pub use lv_file_format::GraphIssue
-- pub use lv_file_format::{DiagramGraph, GraphObject}
-
-### src\formats\heap\suppression.rs
-
-- pub use lv_file_format::{ObjectId, SourceHeap}
-- pub struct Directive
-
 ### src\formats\heap.rs
 
 - pub use lv_file_format::DiagramStringConstant
 
-### src\formats\path_values.rs
+### src\formats\suppression.rs
 
-- pub struct PathValue
-- pub enum PathKind
-
-### src\formats\typed_data.rs
-
-- pub struct DefaultStringValue
+- pub use lv_file_format::{ObjectId, SourceHeap}
+- pub struct Directive
 
 ### src\formats.rs
 
 - pub use heap::DiagramStringConstant
-- pub use heap::suppression::{Directive, ObjectId, SourceHeap}
-- pub use path_values::{PathKind, PathValue}
-- pub use typed_data::DefaultStringValue
+- pub use lv_file_format::DefaultStringValue
+- pub use lv_file_format::PathKind
+- pub use suppression::{Directive, ObjectId, SourceHeap}
+- pub struct PathValue
 - pub fn read_directives
 - pub fn read_diagram_graph
 - pub struct CallEvidence

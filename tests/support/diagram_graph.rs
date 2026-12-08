@@ -1,8 +1,27 @@
 //! Synthetic topology cases and regressions against project-owned saved VIs.
 
-use super::*;
 use crate::formats::read_diagram_graph;
+use lv_file_format::heap::graph::{MAX_DEPTH, MAX_ENDPOINTS, MAX_OBJECTS};
+use lv_file_format::heap::tags::{
+    ARRAY_ELEMENT, BD_CONST_DCO, DIAGRAM, FP_TERM, NODE_LIST, OBJ_FLAGS,
+};
+use lv_file_format::{DiagramGraph, GraphIssue};
+use std::io;
 use std::path::Path;
+
+const TERM: i32 = 21;
+const SIGNAL: i32 = 23;
+const DCO: i32 = 48;
+const PARAM_IDX: i32 = 189;
+const PARM_INDEX: i32 = 191;
+const PRIM_RES_ID: i32 = 203;
+const SIGNAL_LIST: i32 = 233;
+const STATE: i32 = 246;
+const TERM_LIST: i32 = 268;
+
+fn parse(bytes: &[u8]) -> io::Result<DiagramGraph> {
+    DiagramGraph::parse(bytes).map_err(io::Error::from)
+}
 
 /// Encodes heap records independently of the parser, including wide UID attributes.
 fn node(bytes: &mut Vec<u8>, tag: i32, scope: u8, attrs: &[(i8, i32)], content: &[u8]) {
@@ -66,7 +85,7 @@ fn reads_fanout_forward_references_and_node_metadata_without_inferring_direction
     let mut bytes = Vec::new();
     open(&mut bytes, -7, DIAGRAM, 3);
     signal(&mut bytes, 90_000, &[70_000, 20, 30]);
-    node(&mut bytes, super::super::NODE_LIST, 0, &[], &[]);
+    node(&mut bytes, NODE_LIST, 0, &[], &[]);
     open(&mut bytes, ARRAY_ELEMENT, 47, 10);
     field(&mut bytes, PRIM_RES_ID, 1057);
     node(&mut bytes, PARM_INDEX, 1, &[], &[0xff]);
@@ -84,7 +103,7 @@ fn reads_fanout_forward_references_and_node_metadata_without_inferring_direction
     terminal(&mut bytes, 30, FP_TERM, 0x28040);
     // A reference to the primitive must not overwrite its definition.
     node(&mut bytes, ARRAY_ELEMENT, 1, &[(-3, 10)], &[]);
-    close(&mut bytes, super::super::NODE_LIST);
+    close(&mut bytes, NODE_LIST);
     close(&mut bytes, -7);
     let graph = parse(&bytes).unwrap();
     assert!(graph.issues.is_empty());
@@ -274,7 +293,7 @@ fn reads_saved_control_wire_and_retains_broken_wire_state() {
     assert_eq!(graph.signals[&64].terminals, [51, 85]);
     assert_eq!(graph.signals[&64].state, Some(289));
     assert_eq!(graph.objects[&51].dco, Some(43));
-    assert_eq!(graph.objects[&43].class, super::super::BD_CONST_DCO);
+    assert_eq!(graph.objects[&43].class, BD_CONST_DCO);
 }
 
 #[test]
