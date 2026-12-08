@@ -1,13 +1,11 @@
 //! Shared facts and dispatch for native VI/RSRC and XML LabVIEW formats.
 
 mod call_links;
-mod connector;
 pub(crate) mod dataflow;
 mod heap;
 mod path_values;
 mod rsrc;
 mod typed_data;
-mod vctp;
 mod xml;
 
 pub(crate) use call_links::CallLink;
@@ -183,6 +181,17 @@ fn read_flattened_string<'a>(bytes: &'a [u8], cursor: &mut usize) -> io::Result<
     Ok(value)
 }
 
+/// Optional file facts requested for the active rule set.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FactOptions {
+    pub version: bool,
+    pub description: bool,
+    pub password: bool,
+    pub orphaned_vi: bool,
+    pub connector_pane_pattern: bool,
+    pub default_strings: bool,
+}
+
 /// Reads a VI-family RSRC file or an XML project/library/class document.
 ///
 /// Missing XML source-only or description properties mean false. When
@@ -199,55 +208,53 @@ pub fn read_facts(
     read_description: bool,
     read_password: bool,
 ) -> io::Result<FileFacts> {
-    read_facts_with_orphaned_vi(
+    read_facts_with_options(
         path,
         bytes,
-        read_version,
-        read_description,
-        read_password,
-        false,
-        false,
-        false,
+        FactOptions {
+            version: read_version,
+            description: read_description,
+            password: read_password,
+            ..Default::default()
+        },
     )
     .map(|(facts, _)| facts)
 }
 
-/// Reads facts and suppression directives, optionally extracting library links.
-#[allow(clippy::too_many_arguments)]
-pub fn read_facts_with_orphaned_vi(
+/// Reads requested facts and suppression directives for a VI-family or XML file.
+pub fn read_facts_with_options(
     path: &Path,
     bytes: &[u8],
-    read_version: bool,
-    read_description: bool,
-    read_password: bool,
-    read_orphaned_vi: bool,
-    read_connector_pane_pattern: bool,
-    read_default_strings: bool,
+    options: FactOptions,
 ) -> io::Result<(FileFacts, Vec<Vec<u8>>)> {
     let xml = path.extension().and_then(|value| value.to_str());
     match xml {
         Some(extension) if extension.eq_ignore_ascii_case("lvproj") => {
-            xml::read_facts_with_members(bytes, "Project", read_version, read_description, false)
+            xml::read_facts_with_members(
+                bytes,
+                "Project",
+                options.version,
+                options.description,
+                false,
+            )
         }
         Some(extension) if extension.eq_ignore_ascii_case("lvlib") => xml::read_facts_with_members(
             bytes,
             "Library",
-            read_version,
-            read_description,
-            read_orphaned_vi,
+            options.version,
+            options.description,
+            options.orphaned_vi,
         ),
         Some(extension) if extension.eq_ignore_ascii_case("lvclass") => {
-            xml::read_facts_with_members(bytes, "LVClass", read_version, read_description, false)
+            xml::read_facts_with_members(
+                bytes,
+                "LVClass",
+                options.version,
+                options.description,
+                false,
+            )
         }
-        _ => rsrc::read_facts_with_orphaned_vi(
-            bytes,
-            read_version,
-            read_description,
-            read_password,
-            read_orphaned_vi,
-            read_connector_pane_pattern,
-            read_default_strings,
-        ),
+        _ => rsrc::read_facts_with_options(bytes, options),
     }
 }
 
@@ -316,8 +323,13 @@ mod tests {
                     "target {target:?}; values {values:?}"
                 );
             } else {
-                let facts = read_facts_with_orphaned_vi(
-                    &path, &bytes, false, false, false, false, false, true,
+                let facts = read_facts_with_options(
+                    &path,
+                    &bytes,
+                    FactOptions {
+                        default_strings: true,
+                        ..Default::default()
+                    },
                 )
                 .unwrap()
                 .0;

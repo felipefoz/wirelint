@@ -121,15 +121,17 @@ pub fn analyze(
     let mut analyzed_files = Vec::new();
     for path in files {
         let result = fs::read(root.join(path)).and_then(|bytes| {
-            let (mut facts, bookmarks) = formats::read_facts_with_orphaned_vi(
+            let (mut facts, bookmarks) = formats::read_facts_with_options(
                 path,
                 &bytes,
-                read_version,
-                read_description,
-                read_password,
-                read_orphaned_vi,
-                read_connector_pane_pattern,
-                read_default_strings,
+                formats::FactOptions {
+                    version: read_version,
+                    description: read_description,
+                    password: read_password,
+                    orphaned_vi: read_orphaned_vi,
+                    connector_pane_pattern: read_connector_pane_pattern,
+                    default_strings: read_default_strings,
+                },
             )?;
             let directives = formats::read_directives(path, &bytes, bookmarks)?;
             if (read_command_inputs || http_enabled.iter().any(|enabled| *enabled))

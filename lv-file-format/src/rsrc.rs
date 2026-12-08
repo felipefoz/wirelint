@@ -358,6 +358,65 @@ impl<'a> Rsrc<'a> {
         block.section(index)
     }
 
+    /// Reads the required `LVSR` save record.
+    pub fn lvsr(&self) -> Result<crate::Lvsr> {
+        let section = self
+            .single_section(b"LVSR")?
+            .ok_or_else(|| Error::malformed("missing LVSR save record"))?;
+        crate::Lvsr::parse(section.raw_data())
+    }
+
+    /// Reads the optional `BDPW` block-diagram password metadata.
+    pub fn bdpw(&self) -> Result<Option<crate::Bdpw>> {
+        let Some(section) = self.single_section(b"BDPW")? else {
+            return Ok(None);
+        };
+        crate::Bdpw::parse(section.raw_data()).map(Some)
+    }
+
+    /// Reads the first string from `STRG` section 0 (the VI description),
+    /// using the `LVSR` version to select the format-4+ or pre-4 layout.
+    pub fn description(&self) -> Result<Option<&'a [u8]>> {
+        let Some(block) = self.block(b"STRG")? else {
+            return Ok(None);
+        };
+        let section = block
+            .section(0)?
+            .ok_or_else(|| Error::malformed("missing STRG section 0"))?;
+        let version = self.lvsr()?.version()?;
+        crate::parse_strg_description(section.raw_data(), version)
+    }
+
+    /// Inflates and parses the optional `VCTP` consolidated type pool.
+    pub fn vctp(&self) -> Result<Option<crate::Vctp>> {
+        let Some(section) = self.single_section(b"VCTP")? else {
+            return Ok(None);
+        };
+        let decoded = section.decode(Coding::Zlib)?.into_owned();
+        crate::Vctp::parse(decoded).map(Some)
+    }
+
+    /// Reads the optional `DTHP` heap type slice.
+    pub fn dthp(&self) -> Result<Option<crate::Dthp>> {
+        let Some(section) = self.single_section(b"DTHP")? else {
+            return Ok(None);
+        };
+        crate::Dthp::parse(section.raw_data()).map(Some)
+    }
+
+    /// Resolves the VI's connector pane pattern index (0..36) from `CONP` and `VCTP`,
+    /// or returns `Ok(None)` for polymorphic and global VIs.
+    pub fn connector_pane_pattern(&self) -> Result<Option<u8>> {
+        let conp = self
+            .single_section(b"CONP")?
+            .ok_or_else(|| Error::malformed("missing CONP connector pane block"))?;
+        let type_id = crate::parse_conp_type_id(conp.raw_data())?;
+        let vctp = self
+            .vctp()?
+            .ok_or_else(|| Error::malformed("missing VCTP consolidated type pool block"))?;
+        vctp.connector_pane_pattern(type_id)
+    }
+
     /// Converts this borrowed container into an owned, editable container.
     pub fn into_owned(self) -> OwnedRsrc {
         let mut ordered: Vec<(usize, OwnedSection)> = self

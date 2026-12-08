@@ -9,7 +9,8 @@
 //! decode is skipped without affecting the others.
 
 use super::heap::ControlDefault;
-use super::{Version, invalid, rsrc, vctp};
+use super::{Version, invalid, rsrc};
+use lv_file_format::{Dthp, Vctp, vctp};
 use std::io;
 
 const MAX_WALK_NODES: usize = 1_000_000;
@@ -40,31 +41,32 @@ pub struct DefaultStringValue {
 /// `InvalidData` error; a control whose value uses an unsupported type, or
 /// does not match its type, is skipped.
 pub(super) fn read_default_strings(
-    types: &[u8],
-    dthp: (usize, usize),
+    types: &Vctp,
+    dthp: Dthp,
     controls: &[ControlDefault],
     version: Version,
 ) -> io::Result<Vec<DefaultStringValue>> {
-    let (flat_offsets, top_level) = vctp::parse_vctp_lists(types)
-        .map_err(|error| invalid(format!("VCTP TypeDesc lists: {error}")))?;
-    let (count, index_shift) = dthp;
+    let flat_offsets = types.flat_offsets();
+    let top_level = types.top_level();
+    let raw_types = types.raw();
     let mut output = Vec::new();
     for control in controls {
-        if control.type_id == 0 || control.type_id > count {
+        if control.type_id == 0 || control.type_id > dthp.count {
             return Err(invalid(
                 "FPHb control TypeID is outside the DTHP type slice",
             ));
         }
-        let type_index = index_shift
+        let type_index = dthp
+            .index_shift
             .checked_add(control.type_id - 1)
             .ok_or_else(|| invalid("DTHP type index overflow"))?;
-        let flat = top_level_type(&top_level, type_index)?;
+        let flat = top_level_type(top_level, type_index)?;
         let mut strings = Vec::new();
         let mut cursor = 0;
         let decoded = walk_fill(
             &Walk {
-                types,
-                flat_offsets: &flat_offsets,
+                types: raw_types,
+                flat_offsets,
                 data: &control.data,
                 version,
                 type_index,
@@ -89,24 +91,6 @@ pub(super) fn read_default_strings(
         }
     }
     Ok(output)
-}
-
-/// Reads `DTHP`'s `(count, index_shift)` slice of the `VCTP` type pool.
-///
-/// LabVIEW omits the shift when the count is zero. Any other layout,
-/// including LabVIEW 7.1 and older, is an `InvalidData` error.
-pub(super) fn read_dthp(payload: &[u8]) -> io::Result<(usize, usize)> {
-    let mut cursor = 0;
-    let count = vctp::read_variable(payload, &mut cursor)?;
-    let index_shift = if count == 0 {
-        0
-    } else {
-        vctp::read_variable(payload, &mut cursor)?
-    };
-    if cursor != payload.len() {
-        return Err(invalid("unexpected DTHP heap type slice layout"));
-    }
-    Ok((count, index_shift))
 }
 
 /// Inputs shared by every step of one control's value walk.
@@ -411,7 +395,16 @@ mod tests {
         dthp: (usize, usize),
         controls: &[ControlDefault],
     ) -> io::Result<Vec<DefaultStringValue>> {
-        read_default_strings(pool, dthp, controls, VERSION)
+        let vctp = Vctp::parse(pool.to_vec()).map_err(io::Error::from)?;
+        read_default_strings(
+            &vctp,
+            Dthp {
+                count: dthp.0,
+                index_shift: dthp.1,
+            },
+            controls,
+            VERSION,
+        )
     }
 
     #[test]
@@ -559,14 +552,6 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn reads_dthp_slices_and_rejects_unexpected_layouts() {
-        assert_eq!(read_dthp(&[0, 11, 0, 3]).unwrap(), (11, 3));
-        assert_eq!(read_dthp(&[0, 0]).unwrap(), (0, 0));
-        assert!(read_dthp(&[0, 11]).is_err());
-        assert!(read_dthp(&[0, 1, 0, 3, 0]).is_err());
     }
 
     #[test]

@@ -1,12 +1,18 @@
 //! Shared, policy-free primitives for reading and writing LabVIEW file formats.
 
+mod blocks;
 mod bytes;
 mod error;
 mod path;
 mod rsrc;
+pub mod vctp;
 mod version;
 mod xml;
 
+pub use blocks::{
+    Bdpw, Dthp, GLOBAL_VI_TYPE, Lvsr, POLYMORPHIC_VI_TYPE, parse_conp_type_id,
+    parse_strg_description,
+};
 pub use bytes::{Reader, Writer};
 pub use error::{Error, Result};
 pub use path::{PathEncoding, PathKind, Pth};
@@ -14,5 +20,6 @@ pub use rsrc::{
     BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder,
     SectionRef, encode_zlib,
 };
+pub use vctp::Vctp;
 pub use version::Version;
 pub use xml::{XmlDocument, XmlKind};

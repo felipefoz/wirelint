@@ -7,15 +7,15 @@
 **License:** MIT
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
-- lv-file-format
-- flate2 (1)
-- serde_json (1)
 - serde (1) [features: derive]
+- lv-file-format
+- serde_json (1)
 - clap (4.6.7) [features: derive]
-- serde_yaml_ng (0.10)
 - sha2 (0.10)
+- serde_yaml_ng (0.10)
+- flate2 (1)
 
-Generated: 2026-12-08 16:49:30 UTC<br>
+Generated: 2026-12-08 16:59:08 UTC<br>
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Table of Contents
@@ -103,8 +103,9 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 - impl std::fmt::Display for Version
 - pub struct FileFacts
 - pub fn read_path_values
+- pub struct FactOptions
 - pub fn read_facts
-- pub fn read_facts_with_orphaned_vi
+- pub fn read_facts_with_options
 - pub fn directive_rule
 
 ### src\reports.rs
@@ -537,9 +538,6 @@ impl<'a> Reader {
 
 
 
-## src\formats\connector.rs
-
-
 ## src\formats\dataflow.rs
 
 ### impl Trace
@@ -752,9 +750,6 @@ pub struct DefaultStringValue {
 A raw string default and its location among the VI's front-panel controls.
 
 
-## src\formats\vctp.rs
-
-
 ## src\formats\xml.rs
 
 
@@ -886,6 +881,22 @@ pub fn read_path_values(path: &Path, bytes: &[u8]) -> io::Result<Option<Vec<Path
 
 Reads path values from VI source heaps without using the host filesystem.
 
+### FactOptions
+
+```rust
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FactOptions {
+    pub version: bool,
+    pub description: bool,
+    pub password: bool,
+    pub orphaned_vi: bool,
+    pub connector_pane_pattern: bool,
+    pub default_strings: bool,
+}
+```
+
+Optional file facts requested for the active rule set.
+
 ### read_facts
 
 ```rust
@@ -901,13 +912,13 @@ XML owner descriptions are always validated to extract suppression directives.
 Malformed documents and unsupported binary layouts return `InvalidData`,
 never an assumed value.
 
-### read_facts_with_orphaned_vi
+### read_facts_with_options
 
 ```rust
-pub fn read_facts_with_orphaned_vi(path: &Path, bytes: &[u8], read_version: bool, read_description: bool, read_password: bool, read_orphaned_vi: bool, read_connector_pane_pattern: bool, read_default_strings: bool) -> io::Result<(FileFacts, Vec<Vec<u8>>)>
+pub fn read_facts_with_options(path: &Path, bytes: &[u8], options: FactOptions) -> io::Result<(FileFacts, Vec<Vec<u8>>)>
 ```
 
-Reads facts and suppression directives, optionally extracting library links.
+Reads requested facts and suppression directives for a VI-family or XML file.
 
 ### directive_rule
 

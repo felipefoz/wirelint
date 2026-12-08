@@ -3,13 +3,10 @@
 //! Offsets and bit semantics were researched using pylabview; see
 //! THIRD_PARTY_NOTICES.md. No compiled-code blocks are interpreted or executed.
 
-use super::{FileFacts, Version, invalid};
-use lv_file_format::{BlockRef, Rsrc, SectionRef};
+use super::{FactOptions, FileFacts, Version, invalid};
+use lv_file_format::{BlockRef, Rsrc};
 use std::io;
 use std::path::PathBuf;
-
-const GLOBAL_VI_TYPE: u16 = 4;
-const POLYMORPHIC_VI_TYPE: u16 = 11;
 
 #[cfg(test)]
 pub(super) fn read_facts(
@@ -32,14 +29,14 @@ pub(super) fn read_facts_with_password(
     read_description: bool,
     read_password: bool,
 ) -> io::Result<FileFacts> {
-    read_facts_with_orphaned_vi(
+    read_facts_with_options(
         bytes,
-        read_version,
-        read_description,
-        read_password,
-        false,
-        false,
-        false,
+        FactOptions {
+            version: read_version,
+            description: read_description,
+            password: read_password,
+            ..Default::default()
+        },
     )
     .map(|(facts, _)| facts)
 }
@@ -49,14 +46,12 @@ pub(super) fn read_facts_with_connector_pane_pattern(
     bytes: &[u8],
     read_connector_pane_pattern: bool,
 ) -> io::Result<FileFacts> {
-    read_facts_with_orphaned_vi(
+    read_facts_with_options(
         bytes,
-        false,
-        false,
-        false,
-        false,
-        read_connector_pane_pattern,
-        false,
+        FactOptions {
+            connector_pane_pattern: read_connector_pane_pattern,
+            ..Default::default()
+        },
     )
     .map(|(facts, _)| facts)
 }
@@ -217,175 +212,117 @@ pub(super) fn read_call_links(
     Ok(Some(links))
 }
 
-/// Extracts an owning-library path when orphaned-VI analysis is requested.
-pub(super) fn read_facts_with_orphaned_vi(
+/// Extracts requested VI/control analysis facts and block-diagram bookmarks.
+pub(super) fn read_facts_with_options(
     bytes: &[u8],
-    read_version: bool,
-    read_description: bool,
-    read_password: bool,
-    read_orphaned_vi: bool,
-    read_connector_pane_pattern: bool,
-    read_default_strings: bool,
+    options: FactOptions,
 ) -> io::Result<(FileFacts, Vec<Vec<u8>>)> {
     let rsrc = Rsrc::parse(bytes).map_err(io::Error::from)?;
     let is_vi = rsrc.is_vi();
-    let mut separate_compiled_code = None;
-    let mut file_version = None;
-    let mut saved_version = None;
-    let mut debugging_enabled = None;
-    let mut has_breakpoints = None;
-    let mut auto_error_handling = None;
-    let mut has_password = (read_password && is_vi).then_some(false);
-    let mut bdpw_seen = false;
-    let mut strg = None;
-    let mut li_vi_seen = false;
-    let mut linked_library = None;
-    let mut bookmarks = Vec::new();
-    let mut diagram_string_values = Vec::new();
-    let mut diagram_seen = false;
-    let mut terminal_icon_styles = is_vi.then(Vec::new);
-    let mut conp_seen = false;
-    let mut conp_section = None;
-    let mut vctp_seen = false;
-    let mut vctp_section = None;
-    let mut fphb_seen = false;
-    let mut control_defaults = None;
-    let mut dthp_seen = false;
-    let mut dthp_section = None;
-    for block in rsrc.blocks() {
-        let ident = block.ident();
-        if &ident == b"LVSR" {
-            if separate_compiled_code.is_some() {
-                return Err(invalid("expected exactly one LVSR block and section"));
-            }
-            let section = block.single_section().map_err(io::Error::from)?;
-            let payload = section.raw_data();
-            if payload.len() < 68 {
-                return Err(invalid("truncated LVSR save record"));
-            }
-            let vi_flags2 = number(payload, 8)?;
-            separate_compiled_code = Some(vi_flags2 & (1 << 10) != 0);
-            if is_vi {
-                let instrument_state = number(payload, 24)?;
-                debugging_enabled = Some(instrument_state & (1 << 9) != 0);
-                has_breakpoints = Some(instrument_state & 0x2000_0000 != 0);
-                let vi_type = u16::from_be_bytes([payload[34], payload[35]]);
-                auto_error_handling = (!matches!(vi_type, GLOBAL_VI_TYPE | POLYMORPHIC_VI_TYPE))
-                    .then_some(vi_flags2 & 0x2000_0000 != 0);
-            }
-            if read_version || read_description || read_default_strings {
-                let word = u32::from_be_bytes(payload[0..4].try_into().unwrap());
-                let version = Version::from_word(word)?;
-                file_version = Some(version);
-                if read_version {
-                    saved_version = Some(version);
-                }
-            }
-        } else if is_vi && &ident == b"BDHb" {
-            if diagram_seen {
-                return Err(invalid("duplicate BDHb block diagram"));
-            }
-            diagram_seen = true;
-            let section = block.single_section().map_err(io::Error::from)?;
-            let diagram = super::heap::read_bdhb(section, read_default_strings)?;
-            bookmarks = diagram.bookmarks;
-            terminal_icon_styles = Some(diagram.terminal_icon_styles);
-            diagram_string_values = diagram.string_constants;
-        } else if is_vi && matches!(&ident, b"BDHP" | b"BDHc") {
-            return Err(invalid(
-                "unsupported block diagram heap format for bookmark extraction",
-            ));
-        } else if read_password && is_vi && &ident == b"BDPW" {
-            if bdpw_seen {
-                return Err(invalid("duplicate BDPW password block"));
-            }
-            bdpw_seen = true;
-            has_password = Some(read_bdpw_password(
-                block.single_section().map_err(io::Error::from)?,
-            )?);
-        } else if read_description && &ident == b"STRG" {
-            if strg.is_some() {
-                return Err(invalid("duplicate STRG description block"));
-            }
-            strg = Some(block);
-        } else if read_orphaned_vi && is_vi && &ident == b"LIvi" {
-            if li_vi_seen {
-                return Err(invalid("duplicate LIvi library-link block"));
-            }
-            li_vi_seen = true;
-            linked_library = read_vi_library_link(block)?;
-        } else if read_connector_pane_pattern && is_vi && &ident == b"CONP" {
-            if conp_seen {
-                return Err(invalid("duplicate CONP connector pane block"));
-            }
-            conp_seen = true;
-            conp_section = Some(block.single_section().map_err(io::Error::from)?);
-        } else if (read_connector_pane_pattern || read_default_strings)
-            && is_vi
-            && &ident == b"VCTP"
-        {
-            if vctp_seen {
-                return Err(invalid("duplicate VCTP consolidated type pool block"));
-            }
-            vctp_seen = true;
-            vctp_section = Some(block.single_section().map_err(io::Error::from)?);
-        } else if read_default_strings && is_vi && &ident == b"FPHb" {
-            if fphb_seen {
-                return Err(invalid("duplicate FPHb front-panel heap"));
-            }
-            fphb_seen = true;
-            control_defaults = Some(super::heap::read_fphb(
-                block.single_section().map_err(io::Error::from)?,
-            )?);
-        } else if read_default_strings && is_vi && matches!(&ident, b"FPHP" | b"FPHc") {
-            return Err(invalid(
-                "unsupported front-panel heap format for default-value extraction",
-            ));
-        } else if read_default_strings && is_vi && &ident == b"DTHP" {
-            if dthp_seen {
-                return Err(invalid("duplicate DTHP heap type slice"));
-            }
-            dthp_seen = true;
-            dthp_section = Some(block.single_section().map_err(io::Error::from)?);
-        }
-    }
-    let separate_compiled_code =
-        separate_compiled_code.ok_or_else(|| invalid("missing LVSR save record"))?;
-    let has_description = if read_description {
-        Some(match strg {
-            Some(block) => read_strg_description(
-                block,
-                file_version.ok_or_else(|| invalid("missing LVSR version for STRG description"))?,
-            )?,
-            None => false,
+    let lvsr = rsrc.lvsr().map_err(io::Error::from)?;
+    let separate_compiled_code = lvsr.separate_compiled_code();
+    let debugging_enabled = is_vi.then(|| lvsr.debugging_enabled());
+    let has_breakpoints = is_vi.then(|| lvsr.has_breakpoints());
+    let auto_error_handling =
+        (is_vi && !lvsr.is_global() && !lvsr.is_polymorphic()).then(|| lvsr.auto_error_handling());
+
+    let file_version = if options.version || options.description || options.default_strings {
+        let version = lvsr.version().map_err(io::Error::from)?;
+        Some(Version {
+            major: version.major,
+            minor: version.minor,
         })
     } else {
         None
     };
-    let connector_pane_pattern = if read_connector_pane_pattern && is_vi {
-        let conp = conp_section.ok_or_else(|| invalid("missing CONP connector pane block"))?;
-        let vctp =
-            vctp_section.ok_or_else(|| invalid("missing VCTP consolidated type pool block"))?;
-        super::connector::read_pattern(conp, vctp)?
+    let saved_version = options.version.then_some(file_version).flatten();
+
+    let (bookmarks, terminal_icon_styles, diagram_string_values) = if is_vi {
+        if rsrc.block(b"BDHP").map_err(io::Error::from)?.is_some()
+            || rsrc.block(b"BDHc").map_err(io::Error::from)?.is_some()
+        {
+            return Err(invalid(
+                "unsupported block diagram heap format for bookmark extraction",
+            ));
+        }
+        if let Some(section) = rsrc.single_section(b"BDHb").map_err(io::Error::from)? {
+            let diagram = super::heap::read_bdhb(section, options.default_strings)?;
+            (
+                diagram.bookmarks,
+                Some(diagram.terminal_icon_styles),
+                diagram.string_constants,
+            )
+        } else {
+            (Vec::new(), Some(Vec::new()), Vec::new())
+        }
+    } else {
+        (Vec::new(), None, Vec::new())
+    };
+
+    let has_password = if options.password && is_vi {
+        Some(
+            rsrc.bdpw()
+                .map_err(io::Error::from)?
+                .is_some_and(|bdpw| bdpw.has_password()),
+        )
     } else {
         None
     };
-    let default_string_values = if read_default_strings && is_vi {
-        let controls = control_defaults.ok_or_else(|| invalid("missing FPHb front-panel heap"))?;
+
+    let has_description = if options.description {
+        Some(
+            rsrc.description()
+                .map_err(io::Error::from)?
+                .is_some_and(|text| {
+                    text.iter()
+                        .any(|byte| !byte.is_ascii_whitespace() && *byte != 0xca)
+                }),
+        )
+    } else {
+        None
+    };
+
+    let linked_library = if options.orphaned_vi && is_vi {
+        match rsrc.block(b"LIvi").map_err(io::Error::from)? {
+            Some(block) => read_vi_library_link(block)?,
+            None => None,
+        }
+    } else {
+        None
+    };
+
+    let connector_pane_pattern = if options.connector_pane_pattern && is_vi {
+        rsrc.connector_pane_pattern().map_err(io::Error::from)?
+    } else {
+        None
+    };
+
+    let default_string_values = if options.default_strings && is_vi {
+        if rsrc.block(b"FPHP").map_err(io::Error::from)?.is_some()
+            || rsrc.block(b"FPHc").map_err(io::Error::from)?.is_some()
+        {
+            return Err(invalid(
+                "unsupported front-panel heap format for default-value extraction",
+            ));
+        }
+        let fphb = rsrc
+            .single_section(b"FPHb")
+            .map_err(io::Error::from)?
+            .ok_or_else(|| invalid("missing FPHb front-panel heap"))?;
+        let controls = super::heap::read_fphb(fphb)?;
         if controls.is_empty() {
             Some(Vec::new())
         } else {
             let version = file_version
                 .ok_or_else(|| invalid("missing LVSR version for default-value decoding"))?;
-            let dthp = super::typed_data::read_dthp(
-                dthp_section
-                    .ok_or_else(|| invalid("missing DTHP heap type slice"))?
-                    .raw_data(),
-            )?;
-            let vctp =
-                vctp_section.ok_or_else(|| invalid("missing VCTP consolidated type pool"))?;
-            let types = super::vctp::read_vctp(vctp)
-                .map_err(|error| invalid(format!("VCTP type pool: {error}")))?;
+            let dthp = rsrc
+                .dthp()
+                .map_err(io::Error::from)?
+                .ok_or_else(|| invalid("missing DTHP heap type slice"))?;
+            let types = rsrc
+                .vctp()
+                .map_err(|error| invalid(format!("VCTP type pool: {error}")))?
+                .ok_or_else(|| invalid("missing VCTP consolidated type pool"))?;
             Some(super::typed_data::read_default_strings(
                 &types, dthp, &controls, version,
             )?)
@@ -393,6 +330,7 @@ pub(super) fn read_facts_with_orphaned_vi(
     } else {
         None
     };
+
     Ok((
         FileFacts {
             path_values: None,
@@ -411,7 +349,8 @@ pub(super) fn read_facts_with_orphaned_vi(
             terminal_icon_styles,
             connector_pane_pattern,
             default_string_values,
-            diagram_string_values: (read_default_strings && is_vi).then_some(diagram_string_values),
+            diagram_string_values: (options.default_strings && is_vi)
+                .then_some(diagram_string_values),
         },
         bookmarks,
     ))
@@ -482,52 +421,6 @@ pub(super) fn read_pth0(payload: &[u8], offset: usize) -> io::Result<(u16, Vec<S
         })
         .collect();
     Ok((path_type, components))
-}
-
-/// Reads the BDPW hash list without retaining or exposing password material.
-fn read_bdpw_password(section: SectionRef<'_>) -> io::Result<bool> {
-    let hashes = section.raw_data();
-    if hashes.len() < 16 || !hashes.len().is_multiple_of(16) {
-        return Err(invalid("invalid BDPW password hash list"));
-    }
-
-    const EMPTY_PASSWORD_HASH: [u8; 16] = [
-        0xd4, 0x1d, 0x8c, 0xd9, 0x8f, 0x00, 0xb2, 0x04, 0xe9, 0x80, 0x09, 0x98, 0xec, 0xf8, 0x42,
-        0x7e,
-    ];
-    Ok(hashes[..16] != EMPTY_PASSWORD_HASH)
-}
-
-/// Reads the first STRG string, which stores the owning VI's description.
-fn read_strg_description(block: BlockRef<'_, '_>, version: Version) -> io::Result<bool> {
-    let section = block
-        .section(0)
-        .map_err(io::Error::from)?
-        .ok_or_else(|| invalid("missing STRG section 0"))?;
-    let payload = section.raw_data();
-
-    let (count_size, length_size) = if version.major >= 4 { (0, 4) } else { (4, 1) };
-    let string_count = if count_size == 0 {
-        1
-    } else {
-        number(payload, 0)?
-    };
-    if string_count == 0 {
-        return Ok(false);
-    }
-    if string_count > payload.len().saturating_sub(count_size) / length_size {
-        return Err(invalid("truncated STRG string list"));
-    }
-    let description_length = if length_size == 4 {
-        number(payload, count_size)?
-    } else {
-        slice(payload, count_size, length_size)?[0] as usize
-    };
-    let description_offset = count_size + length_size;
-    let description = slice(payload, description_offset, description_length)?;
-    Ok(description
-        .iter()
-        .any(|byte| !byte.is_ascii_whitespace() && *byte != 0xca))
 }
 
 /// Returns a bounded byte range, rejecting overflow and truncated resources.
@@ -1158,15 +1051,14 @@ mod tests {
 
     #[test]
     fn reads_relative_owning_library_from_the_vi_link_table() {
-        let facts = super::super::read_facts_with_orphaned_vi(
+        let orphaned_options = FactOptions {
+            orphaned_vi: true,
+            ..Default::default()
+        };
+        let facts = super::super::read_facts_with_options(
             std::path::Path::new("orphan-vi.vi"),
             &crate::test_support::vi_with_library_link("orphaned-example.lvlib"),
-            false,
-            false,
-            false,
-            true,
-            false,
-            false,
+            orphaned_options,
         )
         .unwrap();
         assert_eq!(
@@ -1174,15 +1066,10 @@ mod tests {
             Some(PathBuf::from("..").join("orphaned-example.lvlib"))
         );
         assert_eq!(
-            super::super::read_facts_with_orphaned_vi(
+            super::super::read_facts_with_options(
                 std::path::Path::new("ordinary.vi"),
                 &fixture(1 << 10),
-                false,
-                false,
-                false,
-                true,
-                false,
-                false,
+                orphaned_options,
             )
             .unwrap()
             .0
@@ -1239,27 +1126,20 @@ mod tests {
     fn reads_default_strings_only_when_requested() {
         let bytes = fixture_with_default_strings(Some(b"\0\0\0\x08abc12345"));
         assert!(
-            super::super::read_facts_with_orphaned_vi(
+            super::super::read_facts_with_options(
                 std::path::Path::new("ordinary.vi"),
                 &bytes,
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
+                FactOptions::default(),
             )
             .is_ok()
         );
-        let facts = super::super::read_facts_with_orphaned_vi(
+        let facts = super::super::read_facts_with_options(
             std::path::Path::new("defaults.vi"),
             &bytes,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
+            FactOptions {
+                default_strings: true,
+                ..Default::default()
+            },
         )
         .unwrap()
         .0;
@@ -1289,15 +1169,10 @@ mod tests {
         assert!(!finding.contains("hunter22"));
         assert!(!finding.contains("abc12345"));
         assert!(
-            super::super::read_facts_with_orphaned_vi(
+            super::super::read_facts_with_options(
                 std::path::Path::new("ordinary.vi"),
                 &fixture(0),
-                false,
-                false,
-                false,
-                false,
-                false,
-                false,
+                FactOptions::default(),
             )
             .unwrap()
             .0
@@ -1310,15 +1185,13 @@ mod tests {
     fn invalid_diagram_constant_is_an_error_only_when_requested() {
         let bytes = fixture_with_default_strings(None);
         let read = |requested| {
-            super::super::read_facts_with_orphaned_vi(
+            super::super::read_facts_with_options(
                 std::path::Path::new("defaults.vi"),
                 &bytes,
-                false,
-                false,
-                false,
-                false,
-                false,
-                requested,
+                FactOptions {
+                    default_strings: requested,
+                    ..Default::default()
+                },
             )
         };
         assert!(read(false).is_ok());

@@ -306,10 +306,11 @@ let out = rsrc.write();                       // untouched sections reproduced e
 - The workspace crate now contains bounded byte primitives, typed errors, the
   five-component version decoder, PTH0/PTH1/PTH2 parsing and writing, the
   `roxmltree`-backed LabVIEW XML document reader (`XmlDocument`, `XmlKind`),
-  and the borrowed/owned RSRC format-3 container (`Rsrc`, `OwnedRsrc`,
-  `RsrcBuilder`, zlib section coding, and lossless round-trip writing).
-  WireLint uses these shared parsers for XML, version words, paths, and RSRC
-  container walking.
+  the borrowed/owned RSRC format-3 container (`Rsrc`, `OwnedRsrc`,
+  `RsrcBuilder`, zlib section coding, lossless round-trip writing), and typed
+  block decoders (`Lvsr`, `Bdpw`, `Dthp`, `Vctp`, `STRG`, `CONP`) with
+  cross-block accessors on `Rsrc`. WireLint composes these APIs through
+  `FactOptions`.
 
 ### Environment
 - Reference repositories are in `.reference-repos/` (untracked), at the
@@ -318,15 +319,12 @@ let out = rsrc.write();                       // untouched sections reproduced e
 - Reference code and fixtures are research aids, never dependencies.
 
 ### Next steps
-1. Move the block decoders (`LVSR`, `BDPW`, `STRG`, `VCTP`, `CONP`, `DTHP`)
-   out of WireLint; keep `FileFacts` in WireLint composing the crate's APIs
-   and replace the eight positional flags with an options struct.
-2. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
+1. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
    directives in WireLint.
-3. Add the link sections with write support and per-kind decoders.
-4. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
+2. Add the link sections with write support and per-kind decoders.
+3. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
    crate on a branch and running its `linkfix` tests.
-5. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
+4. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
    consolidate the notices.
 
 ### Open items to confirm before relying on them
