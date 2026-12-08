@@ -446,4 +446,95 @@ mod tests {
         assert_eq!(tolerant.objects.len(), 1);
         assert_eq!(tolerant.write(LV24).unwrap(), encoded);
     }
+
+    fn owner_link(flags: u32) -> LinkObject {
+        LinkObject {
+            ident: *b"VILB",
+            qualified_name: Vec::new(),
+            path: Pth {
+                encoding: PathEncoding::Pth0,
+                kind: PathKind::Relative,
+                components: vec![Vec::new(), b"owner.lvlib".to_vec()],
+                zero_length: false,
+            },
+            flags,
+            payload: LinkPayload::LibraryOwner,
+        }
+    }
+
+    #[test]
+    fn round_trips_pre_14_headers_and_version_gated_flag_widths() {
+        // Pascal list name (padded to even), then a two-word header.
+        let header_extra = vec![4, b'N', b'A', b'M', b'E', 0, 0, 2, 0xab, 0xcd, 0x01, 0x02];
+        for (major, minor, flags) in [
+            (7, 1, 0),
+            (8, 5, 2),
+            (8, 6, 2),
+            (12, 0, 0x10),
+            (24, 0, 0x10),
+        ] {
+            let version = Version {
+                major,
+                minor,
+                ..LV24
+            };
+            let section = LinkSection {
+                list_ident: *b"LVIN",
+                header_extra: if major < 14 {
+                    header_extra.clone()
+                } else {
+                    Vec::new()
+                },
+                objects: vec![owner_link(flags)],
+            };
+            let encoded = section.write(version).unwrap();
+            let parsed = LinkSection::parse(&encoded, version, LinkParseMode::Strict)
+                .unwrap_or_else(|error| panic!("{major}.{minor}: {error}"));
+            assert_eq!(parsed, section, "{major}.{minor}");
+            assert_eq!(parsed.write(version).unwrap(), encoded, "{major}.{minor}");
+        }
+    }
+
+    #[test]
+    fn rejects_every_truncated_prefix_without_panicking() {
+        let known = LinkSection {
+            list_ident: *b"BDHP",
+            header_extra: Vec::new(),
+            objects: vec![owner_link(2), owner_link(2)],
+        };
+        let encoded = known.write(LV24).unwrap();
+        for mode in [LinkParseMode::Strict, LinkParseMode::Tolerant] {
+            assert!(LinkSection::parse(&encoded, LV24, mode).is_ok());
+            for len in 0..encoded.len() {
+                assert!(
+                    LinkSection::parse(&encoded[..len], LV24, mode).is_err(),
+                    "{mode:?} prefix length {len}"
+                );
+            }
+        }
+
+        let unknown = LinkSection {
+            list_ident: *b"LVIN",
+            header_extra: Vec::new(),
+            objects: vec![
+                LinkObject {
+                    ident: *b"VIVI",
+                    payload: LinkPayload::Raw {
+                        tail: vec![0; 8],
+                        tail_pos: 0,
+                    },
+                    ..owner_link(0)
+                },
+                owner_link(2),
+            ],
+        };
+        let encoded = unknown.write(LV24).unwrap();
+        assert!(LinkSection::parse(&encoded, LV24, LinkParseMode::Tolerant).is_ok());
+        for len in 0..encoded.len() {
+            assert!(
+                LinkSection::parse(&encoded[..len], LV24, LinkParseMode::Tolerant).is_err(),
+                "tolerant prefix length {len}"
+            );
+        }
+    }
 }

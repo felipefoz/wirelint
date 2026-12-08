@@ -973,6 +973,60 @@ mod tests {
     }
 
     #[test]
+    fn repacking_an_edit_keeps_untouched_sections_and_their_decoded_content() {
+        let heap = b"heap payload that is long enough to compress".repeat(8);
+        let bytes = RsrcBuilder::new(FileType::Vi)
+            .add_section(*b"LVSR", 0, vec![0x24; 68])
+            .add_section(*b"BDHb", 0, encode_zlib(&heap).unwrap())
+            .add_section(*b"STRG", 0, b"old".to_vec())
+            .add_section(*b"LIvi", 0, vec![1, 2, 3])
+            .add_section(*b"LIvi", 1, vec![4, 5, 6, 7, 8])
+            .build()
+            .unwrap();
+
+        let mut owned = OwnedRsrc::parse(&bytes).unwrap();
+        owned
+            .section_mut(b"STRG", 0)
+            .unwrap()
+            .set_data(b"a much longer replacement description".to_vec());
+        let rewritten = owned.write().unwrap();
+        assert_ne!(rewritten, bytes);
+
+        let reparsed = Rsrc::parse_with_options(
+            &rewritten,
+            ParseOptions {
+                strict: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let original = Rsrc::parse(&bytes).unwrap();
+        for (ident, index) in [(b"LVSR", 0), (b"BDHb", 0), (b"LIvi", 0), (b"LIvi", 1)] {
+            let before = original.section(ident, index).unwrap().unwrap();
+            let after = reparsed.section(ident, index).unwrap().unwrap();
+            assert_eq!(after.raw_data(), before.raw_data(), "{ident:?} {index}");
+        }
+        assert_eq!(
+            reparsed
+                .single_section(b"BDHb")
+                .unwrap()
+                .unwrap()
+                .decode(Coding::Zlib)
+                .unwrap()
+                .as_ref(),
+            heap.as_slice()
+        );
+        assert_eq!(
+            reparsed
+                .single_section(b"STRG")
+                .unwrap()
+                .unwrap()
+                .raw_data(),
+            b"a much longer replacement description"
+        );
+    }
+
+    #[test]
     fn rejects_every_truncated_prefix_without_panicking() {
         let bytes = RsrcBuilder::new(FileType::Control)
             .add_section(*b"LVSR", 0, vec![0; 68])

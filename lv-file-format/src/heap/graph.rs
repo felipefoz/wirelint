@@ -328,3 +328,6 @@ fn set_once<T>(field: &mut Option<T>, value: T) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

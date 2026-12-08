@@ -333,7 +333,7 @@ let out = rsrc.write();                       // untouched sections reproduced e
 
 ### Progress tracker
 
-Last reviewed at commit `d222e34` plus the uncommitted `VILB` migration. Tick an item when it lands and name the
+Last reviewed at commit `4b9f55f`. Tick an item when it lands and name the
 commit; add new items at the end of their group. Items marked *(review)* come
 from a code review of the migration, not from the original plan, and should be
 confirmed when picked up.
@@ -355,7 +355,7 @@ confirmed when picked up.
 **WireLint migration**
 
 - [x] Replace the raw `VILB`/`PTH0` byte search with a typed lookup
-  (`read_vi_library_link` in `src/formats/rsrc.rs`; uncommitted). It must use
+  (`read_vi_library_link` in `src/formats/rsrc.rs`; `4b9f55f`). It must use
   `LinkParseMode::Tolerant`, not strict: on the repository's 52 binary VI
   fixtures strict parsing of `LIvi` fails on 22 (`VIVI` and `VIPI` links), while
   tolerant parsing succeeds on all and finds `VILB` where it exists. Lint and
@@ -369,7 +369,7 @@ confirmed when picked up.
   `VILBPTH0` record that is not a real link list; it now writes the real
   grammar, and `vi_with_link_section` takes raw `LIvi` bytes for tests.
 - [x] *(review)* `read_call_links` now reads the version with
-  `rsrc.lvsr()?.version()` (uncommitted). A VI with no `LIbd` returns no links
+  `rsrc.lvsr()?.version()` (`4b9f55f`). A VI with no `LIbd` returns no links
   without reading `LVSR`; the other fact readers still reject a malformed
   `LVSR`.
 - [ ] *(review)* Decide whether rules keep WireLint's two-field `Version`
@@ -399,17 +399,32 @@ confirmed when picked up.
 
 **Tests (original next step 3 and Part 3 test strategy)**
 
-- [ ] Move or replace the crate's corpus-dependent tests before separating the
-  repository; format tests that need WireLint's fixtures stay in WireLint.
-- [ ] Shared synthetic fixture builder and a per-flag fixture set.
-- [ ] Parse-then-write equality test on every fixture.
-- [ ] Decompressed-section comparison for edited files.
-- [ ] Truncation test: every prefix of each fixture returns an error without
-  panicking. *(review)* The crate has this only for paths; WireLint's
-  `rejects_every_truncated_prefix_without_panicking` has not been mirrored.
-- [ ] Pin the relative-path join rule with a crate-level test (empty component
-  means one level up).
-- [ ] *(review)* Dedicated tests for `heap/graph.rs`, which has none of its own.
+- [x] Corpus-dependent tests: the crate reads no WireLint fixtures. Real-file
+  round trip, repack and link-parse checks live in WireLint
+  (`round_trips_every_real_binary_fixture_losslessly`), and the synthetic
+  topology cases moved from WireLint to `lv-file-format/src/heap/graph/tests.rs`
+  (`test(lv-file-format)` commit after `4b9f55f`). Fixture-based graph regressions stay in
+  `tests/support/diagram_graph.rs`.
+- [ ] Shared synthetic fixture builder and a per-flag fixture set (pylavi-style,
+  one flag per file). `RsrcBuilder` is the container builder; no block-level
+  builder is shared yet, and each module's tests build their own bytes.
+- [x] Parse-then-write equality: synthetic in the crate
+  (`builds_parses_and_round_trips_losslessly`, link round trips) and on every
+  real fixture in WireLint.
+- [x] Decompressed-section comparison for edited files: the crate's
+  `repacking_an_edit_keeps_untouched_sections_and_their_decoded_content`
+  and WireLint's real-fixture repack check.
+- [ ] Truncation tests: every prefix returns an error without panicking.
+  Covered for the container, link sections (strict and tolerant), the diagram
+  graph and paths. Not yet covered for `Lvsr`/`Bdpw`/`Dthp`, `Vctp`, the heap
+  walker and default data.
+- [ ] Pin the relative-path join rule. The rule (an empty component is one level
+  up from the VI file) is implemented in WireLint and pinned by its CLI tests;
+  the crate has no join function to test. Add one only when the lvpm validation
+  shows the shape it needs.
+- [x] Dedicated tests for `heap/graph.rs` (same commit): fan-out and forward
+  references, unresolved and shared endpoints, malformed identities, limits,
+  empty diagram and truncation.
 
 **Publication**
 
