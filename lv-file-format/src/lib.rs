@@ -3,6 +3,7 @@
 mod blocks;
 mod bytes;
 mod error;
+pub mod heap;
 mod path;
 mod rsrc;
 pub mod vctp;
@@ -15,6 +16,11 @@ pub use blocks::{
 };
 pub use bytes::{Reader, Writer};
 pub use error::{Error, Result};
+pub use heap::graph::{DiagramGraph, GraphIssue, GraphObject, Signal};
+pub use heap::{
+    ControlDefault, DiagramHeapFacts, DiagramStringConstant, HeapNode, HeapPathValue, ObjectId,
+    Scope, SourceHeap,
+};
 pub use path::{PathEncoding, PathKind, Pth};
 pub use rsrc::{
     BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder,

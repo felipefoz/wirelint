@@ -7,15 +7,15 @@
 **License:** MIT
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
-- serde (1) [features: derive]
-- lv-file-format
-- serde_json (1)
-- clap (4.6.7) [features: derive]
 - sha2 (0.10)
-- serde_yaml_ng (0.10)
+- lv-file-format
 - flate2 (1)
+- clap (4.6.7) [features: derive]
+- serde_yaml_ng (0.10)
+- serde_json (1)
+- serde (1) [features: derive]
 
-Generated: 2026-12-08 16:59:08 UTC<br>
+Generated: 2026-12-08 17:16:21 UTC<br>
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Table of Contents
@@ -62,23 +62,17 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ### src\formats\heap\graph.rs
 
-- pub struct DiagramGraph
-- pub struct GraphObject
-- pub struct Signal
-- pub enum GraphIssue
-- impl DiagramGraph
+- pub use lv_file_format::GraphIssue
+- pub use lv_file_format::{DiagramGraph, GraphObject}
 
 ### src\formats\heap\suppression.rs
 
-- pub enum SourceHeap
-- impl SourceHeap
-- pub struct ObjectId
+- pub use lv_file_format::{ObjectId, SourceHeap}
 - pub struct Directive
 
 ### src\formats\heap.rs
 
-- pub struct DiagramStringConstant
-- impl NameLabel
+- pub use lv_file_format::DiagramStringConstant
 
 ### src\formats\path_values.rs
 
@@ -554,111 +548,29 @@ impl<'a> Trace {
 
 ## src\formats\heap\graph.rs
 
-### DiagramGraph
+### lv_file_format::GraphIssue
 
 ```rust
-#[derive(Debug)]
-pub struct DiagramGraph {
-    pub objects: BTreeMap<i32, GraphObject>,
-    pub signals: BTreeMap<i32, Signal>,
-    pub issues: Vec<GraphIssue>,
-}
+pub use lv_file_format::GraphIssue;
 ```
 
-Saved object definitions and wire nets, with unresolved topology kept visible.
 
-### GraphObject
-
-```rust
-#[derive(Debug)]
-pub struct GraphObject {
-    pub class: i32,
-    pub parent: Option<i32>,
-    pub flags: Option<u32>,
-    pub dco: Option<i32>,
-    pub primitive_id: Option<i32>,
-    pub call_slot: Option<i32>,
-    pub primitive_slot: Option<i32>,
-    pub constant_value: Option<Vec<u8>>,
-    pub constant_display: Option<i32>,
-    pub ambiguous_constant_display: bool,
-}
-```
-
-One heap object; numeric identities and flags have no inferred semantics.
-
-### Signal
+### lv_file_format::{DiagramGraph, GraphObject}
 
 ```rust
-#[derive(Debug)]
-pub struct Signal {
-    pub diagram: i32,
-    pub terminals: Vec<i32>,
-    pub state: Option<i32>,
-}
-```
-
-A saved signal is a net with any number of endpoints, not a pairwise edge.
-
-### GraphIssue
-
-```rust
-#[derive(Debug, Eq, PartialEq)]
-pub enum GraphIssue {
-    TooFewEndpoints { signal: i32 },
-    UnresolvedTerminal { signal: i32, terminal: i32 },
-    NonTerminalEndpoint { signal: i32, object: i32 },
-    CrossDiagramEndpoint { signal: i32, terminal: i32 },
-    DuplicateEndpoint { signal: i32, terminal: i32 },
-    SharedTerminal { terminal: i32, first: i32, second: i32 },
-}
-```
-
-Evidence that prevents interpreting a saved net as fully resolved topology.
-
-### impl DiagramGraph
-
-```rust
-impl DiagramGraph {
-}
+pub use lv_file_format::{DiagramGraph, GraphObject};
 ```
 
 
 
 ## src\formats\heap\suppression.rs
 
-### SourceHeap
+### lv_file_format::{ObjectId, SourceHeap}
 
 ```rust
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum SourceHeap {
-    Diagram,
-    FrontPanel,
-}
+pub use lv_file_format::{ObjectId, SourceHeap};
 ```
 
-UID namespace of a saved source object.
-
-### impl SourceHeap
-
-```rust
-impl SourceHeap {
-    pub fn name(self) -> &'static str;
-}
-```
-
-
-### ObjectId
-
-```rust
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct ObjectId {
-    pub heap: SourceHeap,
-    pub uid: i32,
-}
-```
-
-A source object's identity; names and coordinates are not identifiers.
 
 ### Directive
 
@@ -675,24 +587,10 @@ Exact directive text with a resolved arrow target, or a file-wide scope.
 
 ## src\formats\heap.rs
 
-### DiagramStringConstant
+### lv_file_format::DiagramStringConstant
 
 ```rust
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DiagramStringConstant {
-    pub object: Option<super::ObjectId>,
-    pub label: Option<Vec<u8>>,
-    pub bytes: Vec<u8>,
-}
-```
-
-A scalar diagram string constant's saved value and optional object label.
-
-### impl NameLabel
-
-```rust
-impl NameLabel {
-}
+pub use lv_file_format::DiagramStringConstant;
 ```
 
 

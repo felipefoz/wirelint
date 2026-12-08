@@ -307,10 +307,11 @@ let out = rsrc.write();                       // untouched sections reproduced e
   five-component version decoder, PTH0/PTH1/PTH2 parsing and writing, the
   `roxmltree`-backed LabVIEW XML document reader (`XmlDocument`, `XmlKind`),
   the borrowed/owned RSRC format-3 container (`Rsrc`, `OwnedRsrc`,
-  `RsrcBuilder`, zlib section coding, lossless round-trip writing), and typed
-  block decoders (`Lvsr`, `Bdpw`, `Dthp`, `Vctp`, `STRG`, `CONP`) with
-  cross-block accessors on `Rsrc`. WireLint composes these APIs through
-  `FactOptions`.
+  `RsrcBuilder`, zlib section coding, lossless round-trip writing), typed
+  block decoders (`Lvsr`, `Bdpw`, `Dthp`, `Vctp`, `STRG`, `CONP`), and the
+  version-b heap walker, extractors, and structural `DiagramGraph` with typed
+  accessors on `Rsrc`. WireLint keeps `FileFacts` assembly (`FactOptions`),
+  `dataflow.rs`, and `#wirelint-ignore` suppression directives.
 
 ### Environment
 - Reference repositories are in `.reference-repos/` (untracked), at the
@@ -319,12 +320,10 @@ let out = rsrc.write();                       // untouched sections reproduced e
 - Reference code and fixtures are research aids, never dependencies.
 
 ### Next steps
-1. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
-   directives in WireLint.
-2. Add the link sections with write support and per-kind decoders.
-3. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
+1. Add the link sections with write support and per-kind decoders.
+2. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
    crate on a branch and running its `linkfix` tests.
-4. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
+3. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
    consolidate the notices.
 
 ### Open items to confirm before relying on them

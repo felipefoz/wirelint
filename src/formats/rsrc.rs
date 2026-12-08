@@ -157,21 +157,8 @@ pub(super) fn read_diagram_graph(
     if !rsrc.is_vi() {
         return Err(invalid("diagram graph requires a VI resource"));
     }
-    let mut graph = None;
-    for block in rsrc.blocks() {
-        if &block.ident() == b"BDHb" {
-            if graph.is_some() {
-                return Err(invalid("duplicate BDHb block diagram"));
-            }
-            let section = block.single_section().map_err(io::Error::from)?;
-            graph = Some(super::heap::read_graph(section)?);
-        } else if matches!(&block.ident(), b"BDHP" | b"BDHc") {
-            return Err(invalid(
-                "unsupported block diagram heap format for graph extraction",
-            ));
-        }
-    }
-    Ok(graph)
+    rsrc.diagram_graph()
+        .map_err(|error| invalid(format!("BDHb graph: {error}")))
 }
 
 /// Reads static call links; `None` indicates a non-VI resource.

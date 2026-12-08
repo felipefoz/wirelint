@@ -3,6 +3,7 @@
 //! Components remain bytes: older path encodings are not necessarily UTF-8.
 //! Malformed records are analysis errors, not guessed path values.
 
+#[cfg(test)]
 use std::io;
 
 /// One scalar path value and the source object that owns it.
@@ -25,7 +26,8 @@ pub enum PathKind {
 }
 
 /// Parses a single complete flattened PTH0, PTH1, or PTH2 value.
-pub(super) fn decode(data: &[u8], label: Option<Vec<u8>>, constant: bool) -> io::Result<PathValue> {
+#[cfg(test)]
+fn decode(data: &[u8], label: Option<Vec<u8>>, constant: bool) -> io::Result<PathValue> {
     let path = lv_file_format::Pth::parse(data).map_err(io::Error::from)?;
     let kind = match path.kind {
         lv_file_format::PathKind::Absolute => PathKind::Absolute,

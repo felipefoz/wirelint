@@ -417,6 +417,39 @@ impl<'a> Rsrc<'a> {
         vctp.connector_pane_pattern(type_id)
     }
 
+    /// Inflates and strips the length prefix of the optional `BDHb` block-diagram
+    /// heap, rejecting unsupported `BDHP` or `BDHc` heap variants.
+    pub fn block_diagram_heap(&self) -> Result<Option<Vec<u8>>> {
+        if self.block(b"BDHP")?.is_some() || self.block(b"BDHc")?.is_some() {
+            return Err(Error::unsupported("unsupported block diagram heap format"));
+        }
+        let Some(section) = self.single_section(b"BDHb")? else {
+            return Ok(None);
+        };
+        crate::heap::decode_heap_section("BDHb", section).map(Some)
+    }
+
+    /// Inflates and strips the length prefix of the optional `FPHb` front-panel
+    /// heap, rejecting unsupported `FPHP` or `FPHc` heap variants.
+    pub fn front_panel_heap(&self) -> Result<Option<Vec<u8>>> {
+        if self.block(b"FPHP")?.is_some() || self.block(b"FPHc")?.is_some() {
+            return Err(Error::unsupported("unsupported front-panel heap format"));
+        }
+        let Some(section) = self.single_section(b"FPHb")? else {
+            return Ok(None);
+        };
+        crate::heap::decode_heap_section("FPHb", section).map(Some)
+    }
+
+    /// Parses the structural [`DiagramGraph`](crate::DiagramGraph) from `BDHb`,
+    /// returning `Ok(None)` when the resource has no block-diagram heap.
+    pub fn diagram_graph(&self) -> Result<Option<crate::DiagramGraph>> {
+        let Some(heap) = self.block_diagram_heap()? else {
+            return Ok(None);
+        };
+        crate::DiagramGraph::parse(&heap).map(Some)
+    }
+
     /// Converts this borrowed container into an owned, editable container.
     pub fn into_owned(self) -> OwnedRsrc {
         let mut ordered: Vec<(usize, OwnedSection)> = self

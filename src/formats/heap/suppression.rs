@@ -3,10 +3,13 @@
 //! References resolve only after every definition is read. An unresolved arrow
 //! never becomes a file-wide exception; object identities include their heap.
 
-use super::{
-    ARRAY_ELEMENT, BD_CONST_DCO, DIAGRAM, FP_DCO, FP_TERM, LABEL, NODE_LIST, PART_ID, Scope, TEXT,
-    TEXT_HAIR, TEXT_RECORD, Z_PLANE_LIST, invalid, walk_heap,
+use super::invalid;
+use lv_file_format::heap::tags::{
+    ARRAY_ELEMENT, BD_CONST_DCO, DIAGRAM, FP_DCO, FP_TERM, LABEL, NODE_LIST, PART_ID, TEXT,
+    TEXT_HAIR, TEXT_RECORD, Z_PLANE_LIST,
 };
+use lv_file_format::heap::{Scope, walk_heap};
+pub use lv_file_format::{ObjectId, SourceHeap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
@@ -17,30 +20,6 @@ const PANE: i32 = 284;
 const DCO: i32 = 48;
 const TERM: i32 = 21;
 const MAX_OBJECTS: usize = 100_000;
-
-/// UID namespace of a saved source object.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum SourceHeap {
-    Diagram,
-    FrontPanel,
-}
-
-impl SourceHeap {
-    /// Native resource name, also used in diagnostics.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Diagram => "BDHb",
-            Self::FrontPanel => "FPHb",
-        }
-    }
-}
-
-/// A source object's identity; names and coordinates are not identifiers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct ObjectId {
-    pub heap: SourceHeap,
-    pub uid: i32,
-}
 
 /// Exact directive text with a resolved arrow target, or a file-wide scope.
 #[derive(Debug)]
@@ -259,7 +238,7 @@ pub(in crate::formats) fn validate_panel_targets(
     uids: &BTreeSet<i32>,
 ) -> io::Result<()> {
     let mut counts: BTreeMap<_, usize> = uids.iter().map(|&uid| (uid, 0)).collect();
-    walk_heap(bytes, |_, node, scope, _| {
+    walk_heap(bytes, |_, node, scope, _| -> io::Result<()> {
         if scope != Scope::Close
             && node.class == Some(FP_DCO)
             && let Some(count) = node.uid.and_then(|uid| counts.get_mut(&uid))

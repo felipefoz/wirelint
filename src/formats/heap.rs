@@ -1,56 +1,21 @@
-//! Bounded decoding of version-b object heaps: block-diagram free-label
-//! bookmarks, terminal display styles, and string constants from `BDHb`, and
-//! front-panel control defaults and name labels from `FPHb`. The opt-in graph
-//! reader preserves object identity and signal connections without interpreting
-//! dataflow or compiled code.
+//! WireLint adapter over `lv_file_format::heap` plus directive arrow resolution.
 
 pub(super) mod graph;
 pub(crate) mod suppression;
 
-use super::{invalid, rsrc};
-use lv_file_format::{Coding, SectionRef};
+use super::{PathKind, PathValue, invalid};
+pub(super) use lv_file_format::ControlDefault;
+pub use lv_file_format::DiagramStringConstant;
+#[cfg(test)]
+use lv_file_format::heap::tags::{
+    ARRAY_ELEMENT, BD_CONST_DCO, CONST_VALUE, DDO, DEFAULT_DATA, DIAGRAM, FP_DCO, FP_TERM,
+    ICON_STYLE_FLAG, LABEL, NAME_LABEL, NODE_LIST, OBJ_FLAGS, PART_ID, PARTS_LIST, STD_PATH,
+    STD_STRING, TEXT, TEXT_HAIR, TEXT_RECORD, TYPE_DESC, Z_PLANE_LIST,
+};
+#[cfg(test)]
+use lv_file_format::heap::type_id;
+use lv_file_format::{SectionRef, SourceHeap};
 use std::io;
-
-const ARRAY_ELEMENT: i32 = -6;
-const CLASS: i32 = -2;
-const UID: i32 = -3;
-const DIAGRAM: i32 = 27;
-const LABEL: i32 = 10;
-const TEXT_HAIR: i32 = 1;
-const NODE_LIST: i32 = 164;
-const Z_PLANE_LIST: i32 = 303;
-const TEXT_RECORD: i32 = 270;
-const TEXT: i32 = 3;
-const DDO: i32 = 52;
-const PARTS_LIST: i32 = 194;
-const PART_ID: i32 = 192;
-/// `PARTID.NAME_LABEL`, distinct from captions and other label parts.
-const NAME_LABEL: u32 = 16;
-/// `SL__fPTerm`: a front-panel control/indicator's terminal on the block diagram.
-const FP_TERM: i32 = 22;
-/// `OF__objFlags`: the terminal's object-flags field, including its display style.
-const OBJ_FLAGS: i32 = 172;
-/// `SL__fPDCO`: a front-panel control or indicator object in the FPHb heap.
-const FP_DCO: i32 = 18;
-/// `SL__bDConstDCO` and `SL__stdString`: a string constant and its display object.
-const BD_CONST_DCO: i32 = 19;
-const STD_STRING: i32 = 81;
-const STD_PATH: i32 = 91;
-/// `OF__typeDesc`: a heap TypeID field.
-const TYPE_DESC: i32 = 283;
-/// `OF__DefaultData`: an object's default value in flattened form.
-const DEFAULT_DATA: i32 = 571;
-/// `OF__ConstValue`: the flattened value stored on a diagram constant.
-const CONST_VALUE: i32 = 589;
-/// Terminal object-flags bit selecting icon-style display; clear is data-type style.
-const ICON_STYLE_FLAG: u32 = 0x0400_0000;
-
-#[derive(Clone, Copy)]
-struct Node {
-    tag: i32,
-    class: Option<i32>,
-    uid: Option<i32>,
-}
 
 /// Facts obtained from one block-diagram heap.
 pub(super) struct DiagramHeapFacts {
@@ -65,547 +30,90 @@ pub(super) fn read_bdhb(
     read_constants: bool,
 ) -> io::Result<DiagramHeapFacts> {
     let heap = read_heap("BDHb", section)?;
-    let (bookmarks, styles) =
-        parse_heap(&heap).map_err(|error| invalid(format!("BDHb heap: {error}")))?;
-    let constants = if read_constants {
-        parse_diagram_strings(&heap).map_err(|error| invalid(format!("BDHb heap: {error}")))?
-    } else {
-        Vec::new()
-    };
+    let parsed = lv_file_format::heap::parse_diagram_heap(&heap, read_constants)
+        .map_err(|error| invalid(format!("BDHb heap: {error}")))?;
     Ok(DiagramHeapFacts {
-        bookmarks,
-        terminal_icon_styles: styles,
-        string_constants: constants,
+        bookmarks: parsed
+            .free_labels
+            .into_iter()
+            .filter(|label| label.starts_with(b"#"))
+            .collect(),
+        terminal_icon_styles: parsed.terminal_icon_styles,
+        string_constants: parsed.string_constants,
     })
 }
 
-/// A scalar diagram string constant's saved value and optional object label.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DiagramStringConstant {
-    pub object: Option<super::ObjectId>,
-    pub label: Option<Vec<u8>>,
-    pub bytes: Vec<u8>,
-}
-
-/// A front-panel control's stored default value, as kept in its heap object.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct ControlDefault {
-    pub(super) object: Option<super::ObjectId>,
-    /// One-based heap TypeID, resolved through `DTHP` into `VCTP`.
-    pub(super) type_id: usize,
-    /// Name label owned by this control's display object, when present.
-    pub(super) label: Option<Vec<u8>>,
-    /// The value in LabVIEW's flattened form, exactly as stored.
-    pub(super) data: Vec<u8>,
-}
-
-/// Reads the sole compressed FPHb section and returns each front-panel
-/// control's stored `DefaultData`, type, and name label.
-///
-/// LabVIEW omits `DefaultData` for an empty or zero default, so a control
-/// without the field is not reported. Malformed or ambiguous label parts
-/// produce an `InvalidData` error.
+/// Reads front-panel controls' flattened defaults and type IDs from `FPHb`.
 pub(super) fn read_fphb(section: SectionRef<'_>) -> io::Result<Vec<ControlDefault>> {
     let heap = read_heap("FPHb", section)?;
-    parse_front_panel(&heap).map_err(|error| invalid(format!("FPHb heap: {error}")))
+    lv_file_format::heap::parse_front_panel_defaults(&heap)
+        .map_err(|error| invalid(format!("FPHb heap: {error}")))
 }
 
 /// Decompresses one version-b heap section and strips its length prefix.
 pub(super) fn read_heap(name: &str, section: SectionRef<'_>) -> io::Result<Vec<u8>> {
-    let mut decoded = section
-        .decode(Coding::Zlib)
-        .map(|bytes| bytes.into_owned())
-        .map_err(|error| invalid(format!("{name} heap: {error}")))?;
-    let length = rsrc::number(&decoded, 0)?;
-    if length != decoded.len() - 4 {
-        return Err(invalid(format!("inconsistent {name} heap length")));
-    }
-    decoded.drain(..4);
-    Ok(decoded)
-}
-
-/// Reads only graph topology, without running string/default-value extraction.
-pub(super) fn read_graph(section: SectionRef<'_>) -> io::Result<graph::DiagramGraph> {
-    let heap = read_heap("BDHb", section)?;
-    graph::parse(&heap).map_err(|error| invalid(format!("BDHb graph: {error}")))
-}
-
-/// How a heap node relates to the scope stack.
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Scope {
-    /// Opens a scope; following nodes are its children until its `Close`.
-    Open,
-    /// A field without children.
-    Leaf,
-    /// Closes the most recently opened scope.
-    Close,
-}
-
-/// Tokenizes a heap and validates its scope nesting, calling `visit` with the
-/// enclosing scopes, the node, its scope kind, and its content. For `Close`,
-/// the parents exclude the node being closed.
-fn walk_heap<'a>(
-    bytes: &'a [u8],
-    mut visit: impl FnMut(&[Node], Node, Scope, &'a [u8]) -> io::Result<()>,
-) -> io::Result<()> {
-    let mut cursor = 0;
-    let mut stack: Vec<Node> = Vec::new();
-    while cursor < bytes.len() {
-        let header = take(bytes, &mut cursor, 2)?;
-        let size = header[0] >> 5;
-        let attributes = header[0] & 0x10 != 0;
-        let scope = (header[0] >> 2) & 3;
-        let raw_tag = (((header[0] & 3) as i32) << 8) | header[1] as i32;
-        let tag = if raw_tag == 1023 {
-            signed(bytes, &mut cursor, 4)?
-        } else {
-            raw_tag - 31
-        };
-        let mut class = None;
-        let mut uid = None;
-        if attributes {
-            let count = unsigned_variable(bytes, &mut cursor)?;
-            for _ in 0..count {
-                let id = signed_variable(bytes, &mut cursor)?;
-                let value = signed_short_variable(bytes, &mut cursor)?;
-                if id == CLASS && class.replace(value).is_some() {
-                    return Err(invalid("duplicate heap class attribute"));
-                }
-                if id == UID && uid.replace(value).is_some() {
-                    return Err(invalid("duplicate heap UID attribute"));
-                }
-            }
-        }
-        let length = match size {
-            0 | 7 => 0,
-            1..=4 => size as usize,
-            6 => unsigned_variable(bytes, &mut cursor)?,
-            _ => return Err(invalid("unsupported heap value size")),
-        };
-        let content = take(bytes, &mut cursor, length)?;
-        let node = Node { tag, class, uid };
-        match scope {
-            0 => {
-                visit(&stack, node, Scope::Open, content)?;
-                stack.push(node);
-            }
-            1 => visit(&stack, node, Scope::Leaf, content)?,
-            2 => {
-                let parent = stack
-                    .pop()
-                    .ok_or_else(|| invalid("unmatched heap closing tag"))?;
-                if parent.tag != tag {
-                    return Err(invalid("mismatched heap closing tag"));
-                }
-                visit(&stack, parent, Scope::Close, &[])?;
-            }
-            _ => return Err(invalid("unsupported heap scope")),
-        }
-    }
-    if !stack.is_empty() {
-        return Err(invalid("unclosed heap scope"));
-    }
-    Ok(())
-}
-
-/// Walks heap scopes so only diagram-owned free labels and terminal objects
-/// contribute facts.
-fn parse_heap(bytes: &[u8]) -> io::Result<(Vec<Vec<u8>>, Vec<bool>)> {
-    let mut bookmarks = Vec::new();
-    let mut terminal_icon_styles = Vec::new();
-    walk_heap(bytes, |stack, node, scope, content| {
-        if scope == Scope::Close {
-            return Ok(());
-        }
-        if node.tag == TEXT && stack.len() >= 4 {
-            let parents = &stack[stack.len() - 4..];
-            if parents[0].class == Some(DIAGRAM)
-                && matches!(parents[1].tag, NODE_LIST | Z_PLANE_LIST)
-                && parents[2].tag == ARRAY_ELEMENT
-                && parents[2].class == Some(LABEL)
-                && parents[3].tag == TEXT_RECORD
-                && parents[3].class == Some(TEXT_HAIR)
-                && content.starts_with(b"#")
-            {
-                bookmarks.push(content.to_vec());
-            }
-        }
-        if node.tag == OBJ_FLAGS
-            && stack
-                .last()
-                .is_some_and(|parent| parent.tag == ARRAY_ELEMENT && parent.class == Some(FP_TERM))
-        {
-            terminal_icon_styles.push(object_flags(content)? & ICON_STYLE_FLAG != 0);
-        }
-        Ok(())
-    })?;
-    Ok((bookmarks, terminal_icon_styles))
-}
-
-#[derive(Default)]
-struct LabelPart {
-    part_id: Option<u32>,
-    text: Option<Vec<u8>>,
-}
-
-#[derive(Default)]
-struct NameLabel {
-    label: Option<Vec<u8>>,
-    part: Option<LabelPart>,
-}
-
-impl NameLabel {
-    /// Reads only the name-label part directly owned by the object's DDO.
-    fn visit(
-        &mut self,
-        parents: &[Node],
-        node: Node,
-        scope: Scope,
-        content: &[u8],
-    ) -> io::Result<()> {
-        if matches!(scope, Scope::Open | Scope::Close)
-            && node.tag == ARRAY_ELEMENT
-            && node.class == Some(LABEL)
-            && parents.len() == 3
-            && parents[1].tag == DDO
-            && parents[2].tag == PARTS_LIST
-        {
-            if scope == Scope::Open {
-                self.part = Some(LabelPart::default());
-            } else if let Some(part) = self.part.take()
-                && part.part_id == Some(NAME_LABEL)
-                && let Some(text) = part.text
-                && self.label.replace(text).is_some()
-            {
-                return Err(invalid("duplicate object name label"));
-            }
-        } else if let Some(part) = self.part.as_mut()
-            && matches!(scope, Scope::Open | Scope::Leaf)
-        {
-            if parents.len() == 4 && node.tag == PART_ID {
-                if content.len() > 4 {
-                    return Err(invalid("oversized label partID"));
-                }
-                let mut bytes = [0; 4];
-                bytes[4 - content.len()..].copy_from_slice(content);
-                if part.part_id.replace(u32::from_be_bytes(bytes)).is_some() {
-                    return Err(invalid("duplicate label partID"));
-                }
-            } else if parents.len() == 5
-                && parents[4].tag == TEXT_RECORD
-                && parents[4].class == Some(TEXT_HAIR)
-                && node.tag == TEXT
-                && part.text.replace(content.to_vec()).is_some()
-            {
-                return Err(invalid("duplicate label text"));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Extracts scalar string constants from their own `bDConstDCO` objects.
-///
-/// Missing or malformed saved values are errors, never empty strings.
-fn parse_diagram_strings(bytes: &[u8]) -> io::Result<Vec<DiagramStringConstant>> {
-    struct OpenConstant<'a> {
-        uid: Option<i32>,
-        depth: usize,
-        ddo_class: Option<i32>,
-        ddo_seen: bool,
-        duplicate_ddo: bool,
-        data: Option<&'a [u8]>,
-        duplicate_data: bool,
-        name: NameLabel,
-    }
-    let mut open: Vec<OpenConstant> = Vec::new();
-    let mut strings = Vec::new();
-    walk_heap(bytes, |stack, node, scope, content| {
-        if node.class == Some(BD_CONST_DCO) && scope == Scope::Open {
-            open.push(OpenConstant {
-                uid: node.uid,
-                depth: stack.len(),
-                ddo_class: None,
-                ddo_seen: false,
-                duplicate_ddo: false,
-                data: None,
-                duplicate_data: false,
-                name: NameLabel::default(),
-            });
-        } else if node.class == Some(BD_CONST_DCO) && scope == Scope::Close {
-            let constant = open
-                .pop()
-                .ok_or_else(|| invalid("unmatched diagram constant"))?;
-            if constant.ddo_class == Some(STD_STRING) {
-                if constant.duplicate_ddo || constant.duplicate_data {
-                    return Err(invalid("duplicate string constant DDO or ConstValue"));
-                }
-                let data = constant
-                    .data
-                    .ok_or_else(|| invalid("string constant has no ConstValue"))?;
-                let mut cursor = 0;
-                let value = super::read_flattened_string(data, &mut cursor)?;
-                if cursor != data.len() {
-                    return Err(invalid("string constant has trailing ConstValue data"));
-                }
-                strings.push(DiagramStringConstant {
-                    object: constant.uid.map(|uid| super::ObjectId {
-                        heap: super::SourceHeap::Diagram,
-                        uid,
-                    }),
-                    label: constant.name.label,
-                    bytes: value.to_vec(),
-                });
-            }
-        } else if let Some(constant) = open.last_mut() {
-            let parents = &stack[constant.depth..];
-            if parents.len() == 1 && scope == Scope::Open && node.tag == DDO {
-                if constant.ddo_seen {
-                    constant.duplicate_ddo = true;
-                } else {
-                    constant.ddo_seen = true;
-                    constant.ddo_class = node.class;
-                }
-            } else if parents.len() == 1
-                && matches!(scope, Scope::Open | Scope::Leaf)
-                && node.tag == CONST_VALUE
-            {
-                if constant.data.is_some() {
-                    constant.duplicate_data = true;
-                } else {
-                    constant.data = Some(content);
-                }
-            }
-            if constant.ddo_class == Some(STD_STRING) {
-                constant.name.visit(parents, node, scope, content)?;
-            }
-        }
-        Ok(())
-    })?;
-    Ok(strings)
+    lv_file_format::heap::decode_heap_section(name, section).map_err(io::Error::from)
 }
 
 /// Extracts scalar path constants or front-panel defaults from a source heap.
-pub(super) fn read_paths(
-    section: SectionRef<'_>,
-    diagram: bool,
-) -> io::Result<Vec<super::PathValue>> {
-    let name = if diagram { "BDHb" } else { "FPHb" };
+pub(super) fn read_paths(section: SectionRef<'_>, diagram: bool) -> io::Result<Vec<PathValue>> {
+    let source = if diagram {
+        SourceHeap::Diagram
+    } else {
+        SourceHeap::FrontPanel
+    };
+    let name = source.name();
     let heap = read_heap(name, section)?;
     parse_paths(&heap, diagram).map_err(|error| invalid(format!("{name} path usage: {error}")))
 }
 
-/// Collects only `stdPath` objects, excluding dedicated fixed constants.
-fn parse_paths(bytes: &[u8], diagram: bool) -> io::Result<Vec<super::PathValue>> {
-    struct OpenPath {
-        uid: Option<i32>,
-        depth: usize,
-        class: Option<i32>,
-        ddo_seen: bool,
-        duplicate_ddo: bool,
-        data: Option<Vec<u8>>,
-        duplicate_data: bool,
-        name: NameLabel,
-    }
-    let target = if diagram { BD_CONST_DCO } else { FP_DCO };
-    let field = if diagram { CONST_VALUE } else { DEFAULT_DATA };
-    let mut open: Vec<OpenPath> = Vec::new();
-    let mut paths = Vec::new();
-    walk_heap(bytes, |stack, node, scope, content| {
-        if node.class == Some(target) && scope == Scope::Open {
-            open.push(OpenPath {
-                uid: node.uid,
-                depth: stack.len(),
-                class: None,
-                ddo_seen: false,
-                duplicate_ddo: false,
-                data: None,
-                duplicate_data: false,
-                name: NameLabel::default(),
-            });
-        } else if node.class == Some(target) && scope == Scope::Close {
-            let object = open.pop().ok_or_else(|| invalid("unmatched path object"))?;
-            if object.class == Some(STD_PATH) {
-                if object.duplicate_data || object.duplicate_ddo {
-                    return Err(invalid("duplicate path DDO or value"));
-                }
-                match object.data {
-                    Some(data) => {
-                        let mut path =
-                            super::path_values::decode(&data, object.name.label, diagram)?;
-                        path.object = object.uid.map(|uid| super::ObjectId {
-                            heap: if diagram {
-                                super::SourceHeap::Diagram
-                            } else {
-                                super::SourceHeap::FrontPanel
-                            },
-                            uid,
-                        });
-                        paths.push(path);
-                    }
-                    None if diagram => return Err(invalid("path constant has no ConstValue")),
-                    None => {}
-                }
-            }
-        } else if let Some(object) = open.last_mut() {
-            let parents = &stack[object.depth..];
-            if parents.len() == 1 && scope == Scope::Open && node.tag == DDO {
-                if object.ddo_seen {
-                    object.duplicate_ddo = true;
-                } else {
-                    object.ddo_seen = true;
-                    object.class = node.class;
-                }
-            } else if parents.len() == 1
-                && matches!(scope, Scope::Open | Scope::Leaf)
-                && node.tag == field
-                && object.data.replace(content.to_vec()).is_some()
-            {
-                object.duplicate_data = true;
-            }
-            if object.class == Some(STD_PATH) {
-                object.name.visit(parents, node, scope, content)?;
-            }
-        }
-        Ok(())
-    })?;
-    Ok(paths)
-}
-
-/// Collects direct defaults and name labels of front-panel controls.
-fn parse_front_panel(bytes: &[u8]) -> io::Result<Vec<ControlDefault>> {
-    struct OpenControl {
-        uid: Option<i32>,
-        depth: usize,
-        type_id: Option<usize>,
-        data: Option<Vec<u8>>,
-        name: NameLabel,
-    }
-    let mut open: Vec<OpenControl> = Vec::new();
-    let mut defaults = Vec::new();
-    walk_heap(bytes, |stack, node, scope, content| {
-        let is_control = node.tag == ARRAY_ELEMENT && node.class == Some(FP_DCO);
-        match scope {
-            Scope::Open if is_control => open.push(OpenControl {
-                uid: node.uid,
-                depth: stack.len(),
-                type_id: None,
-                data: None,
-                name: NameLabel::default(),
-            }),
-            Scope::Close if is_control => {
-                let control = open
-                    .pop()
-                    .ok_or_else(|| invalid("unmatched FPHb control scope"))?;
-                if let Some(data) = control.data {
-                    let type_id = control
-                        .type_id
-                        .ok_or_else(|| invalid("FPHb control default has no typeDesc"))?;
-                    defaults.push(ControlDefault {
-                        object: control.uid.map(|uid| super::ObjectId {
-                            heap: super::SourceHeap::FrontPanel,
-                            uid,
-                        }),
-                        type_id,
-                        label: control.name.label,
-                        data,
-                    });
-                }
-            }
-            _ => {
-                let Some(control) = open.last_mut() else {
-                    return Ok(());
-                };
-                let parents = &stack[control.depth..];
-                control.name.visit(parents, node, scope, content)?;
-                if parents.len() == 1 && matches!(scope, Scope::Open | Scope::Leaf) {
-                    if node.tag == TYPE_DESC && control.type_id.is_none() {
-                        control.type_id = Some(type_id(content)?);
-                    } else if node.tag == DEFAULT_DATA
-                        && control.data.replace(content.to_vec()).is_some()
-                    {
-                        return Err(invalid("duplicate FPHb control DefaultData"));
-                    }
-                }
-            }
-        }
-        Ok(())
-    })?;
-    Ok(defaults)
-}
-
-/// Reads a heap TypeID field: a signed big-endian integer of 1 to 4 bytes that
-/// must be positive.
-fn type_id(content: &[u8]) -> io::Result<usize> {
-    if content.is_empty() || content.len() > 4 {
-        return Err(invalid("unsupported heap TypeID width"));
-    }
-    let mut bytes = if content[0] & 0x80 != 0 {
-        [0xff; 4]
+fn parse_paths(bytes: &[u8], diagram: bool) -> io::Result<Vec<PathValue>> {
+    let source = if diagram {
+        SourceHeap::Diagram
     } else {
-        [0; 4]
+        SourceHeap::FrontPanel
     };
-    bytes[4 - content.len()..].copy_from_slice(content);
-    usize::try_from(i32::from_be_bytes(bytes))
-        .ok()
-        .filter(|value| *value > 0)
-        .ok_or_else(|| invalid("heap TypeID must be positive"))
+    let parsed = lv_file_format::heap::parse_heap_paths(bytes, source).map_err(io::Error::from)?;
+    Ok(parsed
+        .into_iter()
+        .map(|entry| PathValue {
+            object: entry.object,
+            label: entry.label,
+            constant: entry.constant,
+            kind: match entry.path.kind {
+                lv_file_format::PathKind::Absolute => PathKind::Absolute,
+                lv_file_format::PathKind::Relative => PathKind::Relative,
+                lv_file_format::PathKind::NotAPath => PathKind::NotAPath,
+                lv_file_format::PathKind::Unc => PathKind::Unc,
+            },
+            components: entry.path.components,
+        })
+        .collect())
 }
 
-/// Reads a terminal's `objFlags` field as a big-endian unsigned integer.
-fn object_flags(content: &[u8]) -> io::Result<u32> {
-    if content.len() > 4 {
-        return Err(invalid("oversized BDHb terminal objFlags field"));
-    }
-    let mut bytes = [0; 4];
-    bytes[4 - content.len()..].copy_from_slice(content);
-    Ok(u32::from_be_bytes(bytes))
+#[cfg(test)]
+fn parse_heap(bytes: &[u8]) -> io::Result<(Vec<Vec<u8>>, Vec<bool>)> {
+    let parsed = lv_file_format::heap::parse_diagram_heap(bytes, false).map_err(io::Error::from)?;
+    Ok((
+        parsed
+            .free_labels
+            .into_iter()
+            .filter(|label| label.starts_with(b"#"))
+            .collect(),
+        parsed.terminal_icon_styles,
+    ))
 }
 
-/// Advances through a bounded heap range.
-fn take<'a>(bytes: &'a [u8], cursor: &mut usize, length: usize) -> io::Result<&'a [u8]> {
-    let value = rsrc::slice(bytes, *cursor, length)?;
-    *cursor += length;
-    Ok(value)
+#[cfg(test)]
+fn parse_diagram_strings(bytes: &[u8]) -> io::Result<Vec<DiagramStringConstant>> {
+    lv_file_format::heap::parse_diagram_heap(bytes, true)
+        .map(|parsed| parsed.string_constants)
+        .map_err(io::Error::from)
 }
 
-/// Reads a signed big-endian integer of a supported width.
-fn signed(bytes: &[u8], cursor: &mut usize, length: usize) -> io::Result<i32> {
-    let value = take(bytes, cursor, length)?;
-    Ok(match length {
-        1 => i8::from_be_bytes([value[0]]) as i32,
-        2 => i16::from_be_bytes([value[0], value[1]]) as i32,
-        4 => i32::from_be_bytes(value.try_into().unwrap()),
-        _ => unreachable!(),
-    })
-}
-
-/// Reads LabVIEW's unsigned 1/2/4-byte variable field.
-fn unsigned_variable(bytes: &[u8], cursor: &mut usize) -> io::Result<usize> {
-    let first = take(bytes, cursor, 1)?[0];
-    let value = match first {
-        255 => u16::from_be_bytes(take(bytes, cursor, 2)?.try_into().unwrap()) as u32,
-        254 => u32::from_be_bytes(take(bytes, cursor, 4)?.try_into().unwrap()),
-        _ => first as u32,
-    };
-    usize::try_from(value).map_err(|_| invalid("heap value is too large"))
-}
-
-/// Reads LabVIEW's signed 1/2/4-byte attribute identifier.
-fn signed_variable(bytes: &[u8], cursor: &mut usize) -> io::Result<i32> {
-    match signed(bytes, cursor, 1)? {
-        -128 => signed(bytes, cursor, 2),
-        -127 => signed(bytes, cursor, 4),
-        value => Ok(value),
-    }
-}
-
-/// Reads a signed 2/4-byte attribute value.
-fn signed_short_variable(bytes: &[u8], cursor: &mut usize) -> io::Result<i32> {
-    match signed(bytes, cursor, 2)? {
-        -32768 => signed(bytes, cursor, 4),
-        value => Ok(value),
-    }
+#[cfg(test)]
+fn parse_front_panel(bytes: &[u8]) -> io::Result<Vec<ControlDefault>> {
+    lv_file_format::heap::parse_front_panel_defaults(bytes).map_err(io::Error::from)
 }
 
 #[cfg(test)]

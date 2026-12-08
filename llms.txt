@@ -7,15 +7,15 @@
 **License:** MIT
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
-- serde (1) [features: derive]
-- lv-file-format
-- serde_json (1)
-- clap (4.6.7) [features: derive]
 - sha2 (0.10)
-- serde_yaml_ng (0.10)
+- lv-file-format
 - flate2 (1)
+- clap (4.6.7) [features: derive]
+- serde_yaml_ng (0.10)
+- serde_json (1)
+- serde (1) [features: derive]
 
-Generated: 2026-12-08 16:59:08 UTC<br>
+Generated: 2026-12-08 17:16:21 UTC<br>
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Core Documentation
@@ -68,23 +68,17 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ### src\formats\heap\graph.rs
 
-- pub struct DiagramGraph
-- pub struct GraphObject
-- pub struct Signal
-- pub enum GraphIssue
-- impl DiagramGraph
+- pub use lv_file_format::GraphIssue
+- pub use lv_file_format::{DiagramGraph, GraphObject}
 
 ### src\formats\heap\suppression.rs
 
-- pub enum SourceHeap
-- impl SourceHeap
-- pub struct ObjectId
+- pub use lv_file_format::{ObjectId, SourceHeap}
 - pub struct Directive
 
 ### src\formats\heap.rs
 
-- pub struct DiagramStringConstant
-- impl NameLabel
+- pub use lv_file_format::DiagramStringConstant
 
 ### src\formats\path_values.rs
 
