@@ -4,6 +4,7 @@ mod blocks;
 mod bytes;
 mod error;
 pub mod heap;
+pub mod links;
 mod path;
 mod rsrc;
 pub mod vctp;
@@ -21,6 +22,7 @@ pub use heap::{
     ControlDefault, DiagramHeapFacts, DiagramStringConstant, HeapNode, HeapPathValue, ObjectId,
     Scope, SourceHeap,
 };
+pub use links::{LinkBlock, LinkObject, LinkParseMode, LinkPayload, LinkSection};
 pub use path::{PathEncoding, PathKind, Pth};
 pub use rsrc::{
     BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder,

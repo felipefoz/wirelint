@@ -450,6 +450,20 @@ impl<'a> Rsrc<'a> {
         crate::DiagramGraph::parse(&heap).map(Some)
     }
 
+    /// Parses one link section (`LIvi`, `LIbd`, `LIfp`, or `LIds`) using the
+    /// file's `LVSR` version and the requested [`LinkParseMode`](crate::LinkParseMode).
+    pub fn link_section(
+        &self,
+        block: crate::LinkBlock,
+        mode: crate::LinkParseMode,
+    ) -> Result<Option<crate::LinkSection>> {
+        let Some(section) = self.section(&block.ident(), 0)? else {
+            return Ok(None);
+        };
+        let version = self.lvsr()?.version()?;
+        crate::LinkSection::parse(section.raw_data(), version, mode).map(Some)
+    }
+
     /// Converts this borrowed container into an owned, editable container.
     pub fn into_owned(self) -> OwnedRsrc {
         let mut ordered: Vec<(usize, OwnedSection)> = self

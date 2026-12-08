@@ -1252,6 +1252,34 @@ mod tests {
                 "repacked section content mismatch for {}",
                 path.display()
             );
+            let version = reparsed.lvsr().unwrap().version().unwrap();
+            for block_kind in [
+                lv_file_format::LinkBlock::Vi,
+                lv_file_format::LinkBlock::BlockDiagram,
+            ] {
+                if let Some(section) = reparsed.section(&block_kind.ident(), 0).unwrap() {
+                    let parsed_links = lv_file_format::LinkSection::parse(
+                        section.raw_data(),
+                        version,
+                        lv_file_format::LinkParseMode::Tolerant,
+                    )
+                    .unwrap_or_else(|error| {
+                        panic!(
+                            "{} {:?} link parse failed: {error}",
+                            path.display(),
+                            block_kind
+                        )
+                    });
+                    let rewritten_links = parsed_links.write(version).unwrap();
+                    assert_eq!(
+                        rewritten_links,
+                        section.raw_data(),
+                        "{} {:?} link round-trip mismatch",
+                        path.display(),
+                        block_kind
+                    );
+                }
+            }
             checked += 1;
         }
         assert!(checked > 0, "expected real binary fixtures");

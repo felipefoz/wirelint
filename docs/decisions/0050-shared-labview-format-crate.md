@@ -308,10 +308,13 @@ let out = rsrc.write();                       // untouched sections reproduced e
   `roxmltree`-backed LabVIEW XML document reader (`XmlDocument`, `XmlKind`),
   the borrowed/owned RSRC format-3 container (`Rsrc`, `OwnedRsrc`,
   `RsrcBuilder`, zlib section coding, lossless round-trip writing), typed
-  block decoders (`Lvsr`, `Bdpw`, `Dthp`, `Vctp`, `STRG`, `CONP`), and the
-  version-b heap walker, extractors, and structural `DiagramGraph` with typed
-  accessors on `Rsrc`. WireLint keeps `FileFacts` assembly (`FactOptions`),
-  `dataflow.rs`, and `#wirelint-ignore` suppression directives.
+  block decoders (`Lvsr`, `Bdpw`, `Dthp`, `Vctp`, `STRG`, `CONP`), the
+  version-b heap walker, extractors, and structural `DiagramGraph`, and link
+  sections (`LinkSection`, `LinkBlock`, strict `IUVI`/`VILB` decoding, opt-in
+  tolerant boundary scanning, and lossless writing) with typed accessors on
+  `Rsrc`. WireLint keeps `FileFacts` assembly (`FactOptions`), `dataflow.rs`,
+  and `#wirelint-ignore` suppression directives. CI now runs tests and Clippy
+  with `--workspace`.
 
 ### Environment
 - Reference repositories are in `.reference-repos/` (untracked), at the
@@ -320,11 +323,13 @@ let out = rsrc.write();                       // untouched sections reproduced e
 - Reference code and fixtures are research aids, never dependencies.
 
 ### Next steps
-1. Add the link sections with write support and per-kind decoders.
-2. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
-   crate on a branch and running its `linkfix` tests.
-3. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
-   consolidate the notices.
+1. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
+   crate on a branch and running its `linkfix` tests (adding any missing
+   per-kind link writers such as class-API / .NET tail reflow and `edit_blocks`
+   needed by lvpm).
+2. Verify `dist-workspace.toml`, release packaging, and `cargo llms-txt` for
+   the workspace layout, and consolidate format-research notices in
+   `lv-file-format`.
 
 ### Open items to confirm before relying on them
 - Class-link version gates (16, 20) and the nested type-descriptor size rule:

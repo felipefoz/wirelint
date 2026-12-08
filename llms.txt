@@ -8,14 +8,14 @@
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
 - sha2 (0.10)
-- lv-file-format
+- serde_yaml_ng (0.10)
 - flate2 (1)
 - clap (4.6.7) [features: derive]
-- serde_yaml_ng (0.10)
-- serde_json (1)
 - serde (1) [features: derive]
+- lv-file-format
+- serde_json (1)
 
-Generated: 2026-12-08 17:16:21 UTC<br>
+Generated: 2026-12-08 18:41:54 UTC<br>
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Core Documentation
@@ -57,10 +57,6 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 - impl Config
 - impl EffectiveRule
 - impl Config
-
-### src\formats\call_links.rs
-
-- impl Reader
 
 ### src\formats\dataflow.rs
 
