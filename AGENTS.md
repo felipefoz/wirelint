@@ -26,7 +26,7 @@ Run these before committing, so a commit never needs amending for a validation f
 - Run `cargo fmt --check`.
 - Run `cargo clippy --all-targets --all-features -- -D warnings` when practical.
 - Run both `cargo run -- lint tests/fixtures --verbose --fail-on none` and `cargo run -- security tests/fixtures --verbose --fail-on none`; inspect findings and ensure there are no analysis errors. Use a fixture-specific configuration when a rule requires one.
-- After changes to Rust sources, `Cargo.toml`, or `README.md`, regenerate `llms.txt` and `llms-full.txt` with `cargo llms-txt`. Install the generator with `cargo install cargo-llms-txt --version 0.1.1 --locked` if needed. Review the output; timestamps and platform-specific paths can change on each run.
+- After changes to Rust sources, `Cargo.toml`, or `README.md`, regenerate `llms.txt` and `llms-full.txt` with `cargo llms-txt`. Install the generator with `cargo install cargo-llms-txt --version 0.1.1 --locked` if needed. Changes under `lv-file-format/` also need `cargo llms-txt --path lv-file-format`, which writes that crate's own pair. Review the output; timestamps and platform-specific paths can change on each run.
 - Run the full `cargo test` suite last. It is slow because of the CLI integration tests, so use targeted `cargo test <name>` runs while iterating and the full suite once the other checks pass.
 
 ## Platform compatibility

@@ -50,7 +50,11 @@ the repository root:
 ```text
 cargo install cargo-llms-txt --version 0.1.1 --locked
 cargo llms-txt
+cargo llms-txt --path lv-file-format
 ```
+
+The second command is needed only after changes under `lv-file-format/`; it
+writes that crate's own pair of files.
 
 Install the generator once; it is a development tool, not a WireLint runtime
 dependency. Review the output before committing it. Generation timestamps,

@@ -1,0 +1,212 @@
+# lv-file-format
+
+> Shared LabVIEW file-format primitives
+
+**Version:** 0.1.0
+**License:** MIT
+**Dependencies:**
+- roxmltree (0.21)
+- flate2 (1)
+
+Generated: 2026-12-08 21:05:28 UTC  
+Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
+
+## Core Documentation
+
+- [Complete API Documentation](llms-full.txt): Full public API documentation with detailed descriptions
+- [Cargo.toml](Cargo.toml): Project configuration and dependencies
+
+## Table of Contents
+
+### src\blocks.rs
+
+- pub const GLOBAL_VI_TYPE
+- pub const POLYMORPHIC_VI_TYPE
+- pub struct Lvsr
+- impl Lvsr
+- pub struct Bdpw
+- impl Bdpw
+- pub fn parse_strg_description
+- pub fn parse_conp_type_id
+- pub struct Dthp
+- impl Dthp
+
+### src\bytes.rs
+
+- pub struct Reader
+- impl Reader
+- pub struct Writer
+- impl Writer
+
+### src\default_data.rs
+
+- pub struct DefaultStringValue
+- pub struct DefaultStrings
+- pub fn read_default_strings
+
+### src\error.rs
+
+- pub enum Error
+- impl Error
+- pub type Result
+- impl fmt::Display for Error
+- impl std::error::Error for Error
+- impl From for std::io::Error
+
+### src\heap\graph.rs
+
+- pub const MAX_OBJECTS
+- pub const MAX_ENDPOINTS
+- pub const MAX_DEPTH
+- pub struct DiagramGraph
+- pub struct GraphObject
+- pub struct Signal
+- pub enum GraphIssue
+- impl DiagramGraph
+
+### src\heap.rs
+
+- pub mod graph
+- pub mod tags
+- pub const tags::ARRAY_ELEMENT
+- pub const tags::CLASS
+- pub const tags::UID
+- pub const tags::DIAGRAM
+- pub const tags::LABEL
+- pub const tags::TEXT_HAIR
+- pub const tags::NODE_LIST
+- pub const tags::Z_PLANE_LIST
+- pub const tags::TEXT_RECORD
+- pub const tags::TEXT
+- pub const tags::DDO
+- pub const tags::PARTS_LIST
+- pub const tags::PART_ID
+- pub const tags::NAME_LABEL
+- pub const tags::FP_TERM
+- pub const tags::OBJ_FLAGS
+- pub const tags::FP_DCO
+- pub const tags::BD_CONST_DCO
+- pub const tags::STD_STRING
+- pub const tags::STD_PATH
+- pub const tags::TYPE_DESC
+- pub const tags::DEFAULT_DATA
+- pub const tags::CONST_VALUE
+- pub const tags::ICON_STYLE_FLAG
+- pub enum SourceHeap
+- impl SourceHeap
+- pub struct ObjectId
+- pub struct HeapNode
+- pub enum Scope
+- pub struct DiagramHeapFacts
+- pub struct DiagramStringConstant
+- pub struct ControlDefault
+- pub struct HeapPathValue
+- pub fn decode_heap_section
+- pub fn walk_heap
+- pub fn parse_diagram_heap
+- pub fn parse_front_panel_defaults
+- pub fn parse_heap_paths
+- pub fn object_flags
+- impl NameLabel
+- pub fn type_id
+
+### src\lib.rs
+
+- pub mod heap
+- pub mod links
+- pub mod vctp
+- pub use blocks::{Bdpw, Dthp, GLOBAL_VI_TYPE, Lvsr, POLYMORPHIC_VI_TYPE, parse_conp_type_id, parse_strg_description}
+- pub use bytes::{Reader, Writer}
+- pub use default_data::{DefaultStringValue, DefaultStrings, read_default_strings}
+- pub use error::{Error, Result}
+- pub use heap::graph::{DiagramGraph, GraphIssue, GraphObject, Signal}
+- pub use heap::{ControlDefault, DiagramHeapFacts, DiagramStringConstant, HeapNode, HeapPathValue, ObjectId, Scope, SourceHeap}
+- pub use links::{LinkBlock, LinkObject, LinkParseMode, LinkPayload, LinkSection}
+- pub use path::{PathEncoding, PathKind, Pth}
+- pub use rsrc::{BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder, SectionRef, encode_zlib}
+- pub use vctp::Vctp
+- pub use version::Version
+- pub use xml::{XmlDocument, XmlKind}
+
+### src\links.rs
+
+- pub const MAX_LINKS
+- pub enum LinkBlock
+- impl LinkBlock
+- pub enum LinkParseMode
+- pub enum LinkPayload
+- pub struct LinkObject
+- pub struct LinkSection
+- impl LinkSection
+
+### src\path.rs
+
+- pub enum PathEncoding
+- pub enum PathKind
+- pub struct Pth
+- impl Pth
+
+### src\rsrc.rs
+
+- pub struct Limits
+- impl Default for Limits
+- pub struct ParseOptions
+- pub enum FileType
+- impl FileType
+- pub enum Coding
+- pub fn encode_zlib
+- pub struct Rsrc
+- impl Rsrc
+- pub struct BlockRef
+- impl BlockRef
+- pub struct SectionRef
+- impl SectionRef
+- pub struct OwnedSection
+- impl OwnedSection
+- pub struct OwnedRsrc
+- impl OwnedRsrc
+- pub struct RsrcBuilder
+- impl RsrcBuilder
+
+### src\vctp.rs
+
+- pub const MAX_VCTP_ENTRIES
+- pub struct Vctp
+- impl Vctp
+- pub fn read_td_header
+- pub fn read_variable
+
+### src\version.rs
+
+- pub struct Version
+- impl Version
+
+### src\xml.rs
+
+- pub enum XmlKind
+- impl XmlKind
+- pub struct XmlDocument
+- impl XmlDocument
+
+---
+
+## Cargo.toml
+
+```toml
+[package]
+name = "lv-file-format"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Shared LabVIEW file-format primitives"
+
+[lib]
+name = "lv_file_format"
+path = "src/lib.rs"
+
+[dependencies]
+flate2 = "1"
+roxmltree = "0.21"
+```
+

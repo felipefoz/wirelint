@@ -1,0 +1,1528 @@
+# lv-file-format - Complete API Documentation
+
+> Shared LabVIEW file-format primitives
+
+**Version:** 0.1.0
+**License:** MIT
+**Dependencies:**
+- roxmltree (0.21)
+- flate2 (1)
+
+Generated: 2026-12-08 21:05:28 UTC  
+Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
+
+## Table of Contents
+
+### src\blocks.rs
+
+- pub const GLOBAL_VI_TYPE
+- pub const POLYMORPHIC_VI_TYPE
+- pub struct Lvsr
+- impl Lvsr
+- pub struct Bdpw
+- impl Bdpw
+- pub fn parse_strg_description
+- pub fn parse_conp_type_id
+- pub struct Dthp
+- impl Dthp
+
+### src\bytes.rs
+
+- pub struct Reader
+- impl Reader
+- pub struct Writer
+- impl Writer
+
+### src\default_data.rs
+
+- pub struct DefaultStringValue
+- pub struct DefaultStrings
+- pub fn read_default_strings
+
+### src\error.rs
+
+- pub enum Error
+- impl Error
+- pub type Result
+- impl fmt::Display for Error
+- impl std::error::Error for Error
+- impl From for std::io::Error
+
+### src\heap\graph.rs
+
+- pub const MAX_OBJECTS
+- pub const MAX_ENDPOINTS
+- pub const MAX_DEPTH
+- pub struct DiagramGraph
+- pub struct GraphObject
+- pub struct Signal
+- pub enum GraphIssue
+- impl DiagramGraph
+
+### src\heap.rs
+
+- pub mod graph
+- pub mod tags
+- pub const tags::ARRAY_ELEMENT
+- pub const tags::CLASS
+- pub const tags::UID
+- pub const tags::DIAGRAM
+- pub const tags::LABEL
+- pub const tags::TEXT_HAIR
+- pub const tags::NODE_LIST
+- pub const tags::Z_PLANE_LIST
+- pub const tags::TEXT_RECORD
+- pub const tags::TEXT
+- pub const tags::DDO
+- pub const tags::PARTS_LIST
+- pub const tags::PART_ID
+- pub const tags::NAME_LABEL
+- pub const tags::FP_TERM
+- pub const tags::OBJ_FLAGS
+- pub const tags::FP_DCO
+- pub const tags::BD_CONST_DCO
+- pub const tags::STD_STRING
+- pub const tags::STD_PATH
+- pub const tags::TYPE_DESC
+- pub const tags::DEFAULT_DATA
+- pub const tags::CONST_VALUE
+- pub const tags::ICON_STYLE_FLAG
+- pub enum SourceHeap
+- impl SourceHeap
+- pub struct ObjectId
+- pub struct HeapNode
+- pub enum Scope
+- pub struct DiagramHeapFacts
+- pub struct DiagramStringConstant
+- pub struct ControlDefault
+- pub struct HeapPathValue
+- pub fn decode_heap_section
+- pub fn walk_heap
+- pub fn parse_diagram_heap
+- pub fn parse_front_panel_defaults
+- pub fn parse_heap_paths
+- pub fn object_flags
+- impl NameLabel
+- pub fn type_id
+
+### src\lib.rs
+
+- pub mod heap
+- pub mod links
+- pub mod vctp
+- pub use blocks::{Bdpw, Dthp, GLOBAL_VI_TYPE, Lvsr, POLYMORPHIC_VI_TYPE, parse_conp_type_id, parse_strg_description}
+- pub use bytes::{Reader, Writer}
+- pub use default_data::{DefaultStringValue, DefaultStrings, read_default_strings}
+- pub use error::{Error, Result}
+- pub use heap::graph::{DiagramGraph, GraphIssue, GraphObject, Signal}
+- pub use heap::{ControlDefault, DiagramHeapFacts, DiagramStringConstant, HeapNode, HeapPathValue, ObjectId, Scope, SourceHeap}
+- pub use links::{LinkBlock, LinkObject, LinkParseMode, LinkPayload, LinkSection}
+- pub use path::{PathEncoding, PathKind, Pth}
+- pub use rsrc::{BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder, SectionRef, encode_zlib}
+- pub use vctp::Vctp
+- pub use version::Version
+- pub use xml::{XmlDocument, XmlKind}
+
+### src\links.rs
+
+- pub const MAX_LINKS
+- pub enum LinkBlock
+- impl LinkBlock
+- pub enum LinkParseMode
+- pub enum LinkPayload
+- pub struct LinkObject
+- pub struct LinkSection
+- impl LinkSection
+
+### src\path.rs
+
+- pub enum PathEncoding
+- pub enum PathKind
+- pub struct Pth
+- impl Pth
+
+### src\rsrc.rs
+
+- pub struct Limits
+- impl Default for Limits
+- pub struct ParseOptions
+- pub enum FileType
+- impl FileType
+- pub enum Coding
+- pub fn encode_zlib
+- pub struct Rsrc
+- impl Rsrc
+- pub struct BlockRef
+- impl BlockRef
+- pub struct SectionRef
+- impl SectionRef
+- pub struct OwnedSection
+- impl OwnedSection
+- pub struct OwnedRsrc
+- impl OwnedRsrc
+- pub struct RsrcBuilder
+- impl RsrcBuilder
+
+### src\vctp.rs
+
+- pub const MAX_VCTP_ENTRIES
+- pub struct Vctp
+- impl Vctp
+- pub fn read_td_header
+- pub fn read_variable
+
+### src\version.rs
+
+- pub struct Version
+- impl Version
+
+### src\xml.rs
+
+- pub enum XmlKind
+- impl XmlKind
+- pub struct XmlDocument
+- impl XmlDocument
+
+---
+
+## src\blocks.rs
+
+### GLOBAL_VI_TYPE
+
+```rust
+pub const GLOBAL_VI_TYPE: u16
+```
+
+`viType` value identifying a global VI (no connector pane).
+
+### POLYMORPHIC_VI_TYPE
+
+```rust
+pub const POLYMORPHIC_VI_TYPE: u16
+```
+
+`viType` value identifying a polymorphic VI (no connector pane).
+
+### Lvsr
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Lvsr {
+}
+```
+
+Decoded header fields of an `LVSR` save record.
+
+### impl Lvsr
+
+```rust
+impl Lvsr {
+    pub fn parse(payload: &[u8]) -> Result<Self>;
+    pub fn version_word(&self) -> u32;
+    pub fn version(&self) -> Result<Version>;
+    pub fn exec_flags(&self) -> u32;
+    pub fn vi_flags2(&self) -> u32;
+    pub fn instrument_state(&self) -> u32;
+    pub fn vi_type(&self) -> u16;
+    pub fn separate_compiled_code(&self) -> bool;
+    pub fn debugging_enabled(&self) -> bool;
+    pub fn has_breakpoints(&self) -> bool;
+    pub fn auto_error_handling(&self) -> bool;
+    pub fn is_global(&self) -> bool;
+    pub fn is_polymorphic(&self) -> bool;
+}
+```
+
+
+### Bdpw
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Bdpw {
+}
+```
+
+Decoded `BDPW` block-diagram password metadata without exposing raw hashes.
+
+### impl Bdpw
+
+```rust
+impl Bdpw {
+    pub fn parse(payload: &[u8]) -> Result<Self>;
+    pub fn has_password(&self) -> bool;
+    pub fn chunk_count(&self) -> usize;
+}
+```
+
+
+### parse_strg_description
+
+```rust
+pub fn parse_strg_description(payload: &[u8], version: Version) -> Result<Option<&[u8]>>
+```
+
+Decodes the first string from a `STRG` section 0 payload (the VI description).
+
+Returns `Ok(None)` when the pre-4.0 string list has zero entries.
+
+### parse_conp_type_id
+
+```rust
+pub fn parse_conp_type_id(payload: &[u8]) -> Result<usize>
+```
+
+Decodes the 1-based type index stored in a 2-byte `CONP` payload.
+
+### Dthp
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Dthp {
+    pub count: usize,
+    pub index_shift: usize,
+}
+```
+
+`DTHP`'s `(count, index_shift)` slice of the `VCTP` type pool.
+
+### impl Dthp
+
+```rust
+impl Dthp {
+    pub fn parse(payload: &[u8]) -> Result<Self>;
+}
+```
+
+
+
+## src\bytes.rs
+
+### Reader
+
+```rust
+pub struct Reader<'a> {
+}
+```
+
+A checked cursor for big-endian LabVIEW records.
+
+### impl Reader
+
+```rust
+impl<'a> Reader {
+    pub fn new(bytes: &'a [u8]) -> Self;
+    pub fn position(&self) -> usize;
+    pub fn remaining(&self) -> usize;
+    pub fn take(&mut self, length: usize) -> Result<&'a [u8]>;
+    pub fn u8(&mut self) -> Result<u8>;
+    pub fn u16(&mut self) -> Result<u16>;
+    pub fn u32(&mut self) -> Result<u32>;
+    pub fn count(&mut self, maximum: usize) -> Result<usize>;
+    pub fn pascal_u8(&mut self) -> Result<&'a [u8]>;
+    pub fn pascal_u16(&mut self) -> Result<&'a [u8]>;
+    pub fn align(&mut self, alignment: usize) -> Result<()>;
+}
+```
+
+
+### Writer
+
+```rust
+#[derive(Default)]
+pub struct Writer {
+}
+```
+
+A small big-endian record writer with LabVIEW alignment and Pascal strings.
+
+### impl Writer
+
+```rust
+impl Writer {
+    pub fn new() -> Self;
+    pub fn bytes(&mut self, bytes: &[u8]);
+    pub fn u8(&mut self, value: u8);
+    pub fn u16(&mut self, value: u16);
+    pub fn u32(&mut self, value: u32);
+    pub fn pascal_u8(&mut self, value: &[u8]) -> Result<()>;
+    pub fn pascal_u16(&mut self, value: &[u8]) -> Result<()>;
+    pub fn align(&mut self, alignment: usize) -> Result<()>;
+    pub fn finish(self) -> Vec<u8>;
+}
+```
+
+
+
+## src\default_data.rs
+
+### DefaultStringValue
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DefaultStringValue {
+    pub object: Option<ObjectId>,
+    pub type_index: usize,
+    pub field_path: Vec<usize>,
+    pub labels: Vec<Vec<u8>>,
+    pub bytes: Vec<u8>,
+}
+```
+
+A raw string default and its location among the VI's front-panel controls.
+
+### DefaultStrings
+
+```rust
+#[derive(Debug, Default)]
+pub struct DefaultStrings {
+    pub values: Vec<DefaultStringValue>,
+    pub undecodable: Vec<(usize, Error)>,
+}
+```
+
+Decoded strings and errors for individual controls that could not be decoded.
+
+### read_default_strings
+
+```rust
+pub fn read_default_strings(types: &Vctp, dthp: Dthp, controls: &[ControlDefault], version: Version) -> Result<DefaultStrings>
+```
+
+Decodes the string defaults of front-panel controls.
+
+`dthp` is the `DTHP` block's `(count, index_shift)` slice of `VCTP`.
+A control TypeID outside the slice or top-level type list is an error.
+Unsupported, malformed, or trailing control values are reported in
+`undecodable` without preventing other controls from being decoded.
+
+
+## src\error.rs
+
+### Error
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Error {
+    Malformed(Cow<'static, str>),
+    Unsupported(Cow<'static, str>),
+    Limit(Cow<'static, str>),
+}
+```
+
+A format parsing error classified by whether input is malformed, unsupported, or over limit.
+
+### impl Error
+
+```rust
+impl Error {
+    pub fn malformed(message: impl Trait) -> Self;
+    pub fn unsupported(message: impl Trait) -> Self;
+    pub fn limit(message: impl Trait) -> Self;
+}
+```
+
+
+### Result
+
+```rust
+pub type Result<T> = std::result::Result<T, Error>
+```
+
+The result type used by the shared format crate.
+
+### impl fmt::Display for Error
+
+```rust
+impl fmt::Display for Error {
+}
+```
+
+
+### impl std::error::Error for Error
+
+```rust
+impl std::error::Error for Error {
+}
+```
+
+
+### impl From<Error> for std::io::Error
+
+```rust
+impl From<Error> for std::io::Error {
+}
+```
+
+
+
+## src\heap\graph\tests.rs
+
+
+## src\heap\graph.rs
+
+### MAX_OBJECTS
+
+```rust
+pub const MAX_OBJECTS: usize
+```
+
+
+### MAX_ENDPOINTS
+
+```rust
+pub const MAX_ENDPOINTS: usize
+```
+
+
+### MAX_DEPTH
+
+```rust
+pub const MAX_DEPTH: usize
+```
+
+
+### DiagramGraph
+
+```rust
+#[derive(Debug)]
+pub struct DiagramGraph {
+    pub objects: BTreeMap<i32, GraphObject>,
+    pub signals: BTreeMap<i32, Signal>,
+    pub issues: Vec<GraphIssue>,
+}
+```
+
+Saved object definitions and wire nets, with unresolved topology kept visible.
+
+### GraphObject
+
+```rust
+#[derive(Debug)]
+pub struct GraphObject {
+    pub class: i32,
+    pub parent: Option<i32>,
+    pub flags: Option<u32>,
+    pub dco: Option<i32>,
+    pub primitive_id: Option<i32>,
+    pub call_slot: Option<i32>,
+    pub primitive_slot: Option<i32>,
+    pub constant_value: Option<Vec<u8>>,
+    pub constant_display: Option<i32>,
+    pub ambiguous_constant_display: bool,
+}
+```
+
+One heap object; numeric identities and flags have no inferred semantics.
+
+### Signal
+
+```rust
+#[derive(Debug)]
+pub struct Signal {
+    pub diagram: i32,
+    pub terminals: Vec<i32>,
+    pub state: Option<i32>,
+}
+```
+
+A saved signal is a net with any number of endpoints, not a pairwise edge.
+
+### GraphIssue
+
+```rust
+#[derive(Debug, Eq, PartialEq)]
+pub enum GraphIssue {
+    TooFewEndpoints { signal: i32 },
+    UnresolvedTerminal { signal: i32, terminal: i32 },
+    NonTerminalEndpoint { signal: i32, object: i32 },
+    CrossDiagramEndpoint { signal: i32, terminal: i32 },
+    DuplicateEndpoint { signal: i32, terminal: i32 },
+    SharedTerminal { terminal: i32, first: i32, second: i32 },
+}
+```
+
+Evidence that prevents interpreting a saved net as fully resolved topology.
+
+### impl DiagramGraph
+
+```rust
+impl DiagramGraph {
+    pub fn parse(bytes: &[u8]) -> Result<Self>;
+    pub fn containing_diagram(&self, uid: i32) -> Option<i32>;
+}
+```
+
+
+
+## src\heap.rs
+
+### ARRAY_ELEMENT
+
+```rust
+pub const ARRAY_ELEMENT: i32
+```
+
+
+### CLASS
+
+```rust
+pub const CLASS: i32
+```
+
+
+### UID
+
+```rust
+pub const UID: i32
+```
+
+
+### DIAGRAM
+
+```rust
+pub const DIAGRAM: i32
+```
+
+
+### LABEL
+
+```rust
+pub const LABEL: i32
+```
+
+
+### TEXT_HAIR
+
+```rust
+pub const TEXT_HAIR: i32
+```
+
+
+### NODE_LIST
+
+```rust
+pub const NODE_LIST: i32
+```
+
+
+### Z_PLANE_LIST
+
+```rust
+pub const Z_PLANE_LIST: i32
+```
+
+
+### TEXT_RECORD
+
+```rust
+pub const TEXT_RECORD: i32
+```
+
+
+### TEXT
+
+```rust
+pub const TEXT: i32
+```
+
+
+### DDO
+
+```rust
+pub const DDO: i32
+```
+
+
+### PARTS_LIST
+
+```rust
+pub const PARTS_LIST: i32
+```
+
+
+### PART_ID
+
+```rust
+pub const PART_ID: i32
+```
+
+
+### NAME_LABEL
+
+```rust
+pub const NAME_LABEL: u32
+```
+
+`PARTID.NAME_LABEL`, distinct from captions and other label parts.
+
+### FP_TERM
+
+```rust
+pub const FP_TERM: i32
+```
+
+`SL__fPTerm`: a front-panel control/indicator's terminal on the block diagram.
+
+### OBJ_FLAGS
+
+```rust
+pub const OBJ_FLAGS: i32
+```
+
+`OF__objFlags`: the terminal's object-flags field, including its display style.
+
+### FP_DCO
+
+```rust
+pub const FP_DCO: i32
+```
+
+`SL__fPDCO`: a front-panel control or indicator object in the FPHb heap.
+
+### BD_CONST_DCO
+
+```rust
+pub const BD_CONST_DCO: i32
+```
+
+`SL__bDConstDCO`: a block-diagram constant object.
+
+### STD_STRING
+
+```rust
+pub const STD_STRING: i32
+```
+
+`SL__stdString`: string display object.
+
+### STD_PATH
+
+```rust
+pub const STD_PATH: i32
+```
+
+`SL__stdPath`: path display object.
+
+### TYPE_DESC
+
+```rust
+pub const TYPE_DESC: i32
+```
+
+`OF__typeDesc`: a heap TypeID field.
+
+### DEFAULT_DATA
+
+```rust
+pub const DEFAULT_DATA: i32
+```
+
+`OF__DefaultData`: an object's default value in flattened form.
+
+### CONST_VALUE
+
+```rust
+pub const CONST_VALUE: i32
+```
+
+`OF__ConstValue`: the flattened value stored on a diagram constant.
+
+### ICON_STYLE_FLAG
+
+```rust
+pub const ICON_STYLE_FLAG: u32
+```
+
+Terminal object-flags bit selecting icon-style display; clear is data-type style.
+
+### SourceHeap
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum SourceHeap {
+    Diagram,
+    FrontPanel,
+}
+```
+
+UID namespace of a saved source object.
+
+### impl SourceHeap
+
+```rust
+impl SourceHeap {
+    pub fn name(self) -> &'static str;
+}
+```
+
+
+### ObjectId
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct ObjectId {
+    pub heap: SourceHeap,
+    pub uid: i32,
+}
+```
+
+A source object's identity; names and coordinates are not identifiers.
+
+### HeapNode
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeapNode {
+    pub tag: i32,
+    pub class: Option<i32>,
+    pub uid: Option<i32>,
+}
+```
+
+One node header decoded from a version-b heap stream.
+
+### Scope
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Scope {
+    Open,
+    Leaf,
+    Close,
+}
+```
+
+How a heap node relates to the scope stack.
+
+### DiagramHeapFacts
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DiagramHeapFacts {
+    pub free_labels: Vec<Vec<u8>>,
+    pub terminal_icon_styles: Vec<bool>,
+    pub string_constants: Vec<DiagramStringConstant>,
+}
+```
+
+Facts obtained from one block-diagram heap.
+
+### DiagramStringConstant
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DiagramStringConstant {
+    pub object: Option<ObjectId>,
+    pub label: Option<Vec<u8>>,
+    pub bytes: Vec<u8>,
+}
+```
+
+A scalar string constant stored on a VI's block diagram.
+
+### ControlDefault
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ControlDefault {
+    pub object: Option<ObjectId>,
+    pub type_id: usize,
+    pub label: Option<Vec<u8>>,
+    pub data: Vec<u8>,
+}
+```
+
+One front-panel control's flattened default value and heap TypeID.
+
+### HeapPathValue
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HeapPathValue {
+    pub object: Option<ObjectId>,
+    pub label: Option<Vec<u8>>,
+    pub constant: bool,
+    pub path: Pth,
+}
+```
+
+One scalar path constant or front-panel control default extracted from a heap.
+
+### decode_heap_section
+
+```rust
+pub fn decode_heap_section(name: &str, section: SectionRef<'_>) -> Result<Vec<u8>>
+```
+
+Decompresses one version-b heap section (`BDHb` or `FPHb`) and strips its
+leading 4-byte heap length prefix.
+
+### walk_heap
+
+```rust
+pub fn walk_heap<'a, E>(bytes: &'a [u8], visit: impl Trait) -> std::result::Result<(), E>
+where
+    E: From
+```
+
+Tokenizes a version-b heap and validates its scope nesting, calling `visit`
+with the enclosing scopes, the node, its scope kind, and its content.
+For `Close`, the parents exclude the node being closed.
+
+### parse_diagram_heap
+
+```rust
+pub fn parse_diagram_heap(bytes: &[u8], read_constants: bool) -> Result<DiagramHeapFacts>
+```
+
+Parses free labels, terminal display styles, and optional string constants
+from a decompressed `BDHb` heap.
+
+### parse_front_panel_defaults
+
+```rust
+pub fn parse_front_panel_defaults(bytes: &[u8]) -> Result<Vec<ControlDefault>>
+```
+
+Collects direct defaults and name labels of front-panel controls from a
+decompressed `FPHb` heap.
+
+### parse_heap_paths
+
+```rust
+pub fn parse_heap_paths(bytes: &[u8], heap: SourceHeap) -> Result<Vec<HeapPathValue>>
+```
+
+Collects scalar `stdPath` constants (`Diagram`) or control defaults
+(`FrontPanel`) from a decompressed source heap.
+
+### object_flags
+
+```rust
+pub fn object_flags(content: &[u8]) -> Result<u32>
+```
+
+Reads a terminal's `objFlags` field as a big-endian unsigned integer.
+
+### impl NameLabel
+
+```rust
+impl NameLabel {
+}
+```
+
+
+### type_id
+
+```rust
+pub fn type_id(content: &[u8]) -> Result<usize>
+```
+
+Reads a heap TypeID field: a signed big-endian integer of 1 to 4 bytes that
+must be positive.
+
+
+## src\lib.rs
+
+### blocks::{Bdpw, Dthp, GLOBAL_VI_TYPE, Lvsr, POLYMORPHIC_VI_TYPE, parse_conp_type_id, parse_strg_description}
+
+```rust
+pub use blocks::{Bdpw, Dthp, GLOBAL_VI_TYPE, Lvsr, POLYMORPHIC_VI_TYPE, parse_conp_type_id, parse_strg_description};
+```
+
+
+### bytes::{Reader, Writer}
+
+```rust
+pub use bytes::{Reader, Writer};
+```
+
+
+### default_data::{DefaultStringValue, DefaultStrings, read_default_strings}
+
+```rust
+pub use default_data::{DefaultStringValue, DefaultStrings, read_default_strings};
+```
+
+
+### error::{Error, Result}
+
+```rust
+pub use error::{Error, Result};
+```
+
+
+### heap::graph::{DiagramGraph, GraphIssue, GraphObject, Signal}
+
+```rust
+pub use heap::graph::{DiagramGraph, GraphIssue, GraphObject, Signal};
+```
+
+
+### heap::{ControlDefault, DiagramHeapFacts, DiagramStringConstant, HeapNode, HeapPathValue, ObjectId, Scope, SourceHeap}
+
+```rust
+pub use heap::{ControlDefault, DiagramHeapFacts, DiagramStringConstant, HeapNode, HeapPathValue, ObjectId, Scope, SourceHeap};
+```
+
+
+### links::{LinkBlock, LinkObject, LinkParseMode, LinkPayload, LinkSection}
+
+```rust
+pub use links::{LinkBlock, LinkObject, LinkParseMode, LinkPayload, LinkSection};
+```
+
+
+### path::{PathEncoding, PathKind, Pth}
+
+```rust
+pub use path::{PathEncoding, PathKind, Pth};
+```
+
+
+### rsrc::{BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder, SectionRef, encode_zlib}
+
+```rust
+pub use rsrc::{BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder, SectionRef, encode_zlib};
+```
+
+
+### vctp::Vctp
+
+```rust
+pub use vctp::Vctp;
+```
+
+
+### version::Version
+
+```rust
+pub use version::Version;
+```
+
+
+### xml::{XmlDocument, XmlKind}
+
+```rust
+pub use xml::{XmlDocument, XmlKind};
+```
+
+
+
+## src\links.rs
+
+### MAX_LINKS
+
+```rust
+pub const MAX_LINKS: usize
+```
+
+Maximum number of link objects or call-node entries accepted in one section.
+
+### LinkBlock
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LinkBlock {
+    Vi,
+    BlockDiagram,
+    FrontPanel,
+    DataSpace,
+}
+```
+
+Which RSRC link-list block to address.
+
+### impl LinkBlock
+
+```rust
+impl LinkBlock {
+    pub fn ident(self) -> [u8; N];
+}
+```
+
+
+### LinkParseMode
+
+```rust
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LinkParseMode {
+    Strict,
+    Tolerant,
+}
+```
+
+Controls how link kinds without a dedicated decoder are handled.
+
+### LinkPayload
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LinkPayload {
+    SubViCall { type_index: u16, type_extra: Option<u16>, ref_flag: u8, ref_metadata: Option<[u8; N]>, typed_flags: u32, nodes: Vec<i32>, search_path: Pth, extra_string: Vec<u8> },
+    LibraryOwner,
+    Raw { tail: Vec<u8>, tail_pos: usize },
+}
+```
+
+Kind-specific tail of a link object after the shared header.
+
+### LinkObject
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LinkObject {
+    pub ident: [u8; N],
+    pub qualified_name: Vec<Vec<u8>>,
+    pub path: Pth,
+    pub flags: u32,
+    pub payload: LinkPayload,
+}
+```
+
+One entry in a LabVIEW link section.
+
+### LinkSection
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LinkSection {
+    pub list_ident: [u8; N],
+    pub header_extra: Vec<u8>,
+    pub objects: Vec<LinkObject>,
+}
+```
+
+A parsed and writable LabVIEW link section (`LIvi`, `LIbd`, `LIfp`, or `LIds`).
+
+### impl LinkSection
+
+```rust
+impl LinkSection {
+    pub fn parse(bytes: &[u8], version: Version, mode: LinkParseMode) -> Result<Self>;
+    pub fn write(&self, version: Version) -> Result<Vec<u8>>;
+}
+```
+
+
+
+## src\path.rs
+
+### PathEncoding
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathEncoding {
+    Pth0,
+    Pth1,
+    Pth2,
+}
+```
+
+The stored encoding used by a LabVIEW path record.
+
+### PathKind
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathKind {
+    Absolute,
+    Relative,
+    NotAPath,
+    Unc,
+}
+```
+
+The path category encoded independently of the host operating system.
+
+### Pth
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Pth {
+    pub encoding: PathEncoding,
+    pub kind: PathKind,
+    pub components: Vec<Vec<u8>>,
+    pub zero_length: bool,
+}
+```
+
+A parsed flattened LabVIEW path. Component bytes are retained without assuming UTF-8.
+
+### impl Pth
+
+```rust
+impl Pth {
+    pub fn parse(bytes: &[u8]) -> Result<Self>;
+    pub fn parse_prefix(bytes: &[u8]) -> Result<(Self, usize)>;
+    pub fn write(&self) -> Result<Vec<u8>>;
+}
+```
+
+
+
+## src\rsrc.rs
+
+### Limits
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Limits {
+    pub max_blocks: usize,
+    pub max_sections: usize,
+    pub max_inflated_bytes: usize,
+}
+```
+
+Allocation and size bounds enforced when parsing untrusted RSRC input.
+
+### impl Default for Limits
+
+```rust
+impl Default for Limits {
+}
+```
+
+
+### ParseOptions
+
+```rust
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ParseOptions {
+    pub strict: bool,
+    pub limits: Limits,
+}
+```
+
+Configuration for parsing an RSRC container.
+
+### FileType
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileType {
+    Vi,
+    Control,
+    SourceOnlyVi,
+    SourceOnlyControl,
+}
+```
+
+The 4-byte resource file type recorded in an RSRC header.
+
+### impl FileType
+
+```rust
+impl FileType {
+    pub fn from_bytes(tag: &[u8]) -> Result<Self>;
+    pub fn as_bytes(self) -> [u8; N];
+    pub fn is_vi(self) -> bool;
+}
+```
+
+
+### Coding
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Coding {
+    Raw,
+    Zlib,
+}
+```
+
+Payload encoding applied to a section's stored bytes.
+
+### encode_zlib
+
+```rust
+pub fn encode_zlib(payload: &[u8]) -> Result<Vec<u8>>
+```
+
+Encodes a payload with a 4-byte uncompressed length prefix and zlib stream.
+
+### Rsrc
+
+```rust
+pub struct Rsrc<'a> {
+}
+```
+
+A borrowed view over a parsed RSRC format-3 container.
+
+### impl Rsrc
+
+```rust
+impl<'a> Rsrc {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self>;
+    pub fn parse_with_options(bytes: &'a [u8], options: ParseOptions) -> Result<Self>;
+    pub fn file_type(&self) -> FileType;
+    pub fn is_vi(&self) -> bool;
+    pub fn blocks(&self) -> impl Trait;
+    pub fn block(&self, ident: &[u8; N]) -> Result<Option<BlockRef<'_, 'a>>>;
+    pub fn single_section(&self, ident: &[u8; N]) -> Result<Option<SectionRef<'a>>>;
+    pub fn section(&self, ident: &[u8; N], index: u32) -> Result<Option<SectionRef<'a>>>;
+    pub fn lvsr(&self) -> Result<crate::Lvsr>;
+    pub fn bdpw(&self) -> Result<Option<crate::Bdpw>>;
+    pub fn description(&self) -> Result<Option<&'a [u8]>>;
+    pub fn vctp(&self) -> Result<Option<crate::Vctp>>;
+    pub fn dthp(&self) -> Result<Option<crate::Dthp>>;
+    pub fn connector_pane_pattern(&self) -> Result<Option<u8>>;
+    pub fn block_diagram_heap(&self) -> Result<Option<Vec<u8>>>;
+    pub fn front_panel_heap(&self) -> Result<Option<Vec<u8>>>;
+    pub fn diagram_graph(&self) -> Result<Option<crate::DiagramGraph>>;
+    pub fn link_section(&self, block: crate::LinkBlock, mode: crate::LinkParseMode) -> Result<Option<crate::LinkSection>>;
+    pub fn into_owned(self) -> OwnedRsrc;
+}
+```
+
+
+### BlockRef
+
+```rust
+#[derive(Clone, Copy)]
+pub struct BlockRef<'r, 'a> {
+}
+```
+
+A borrowed reference to one block entry in an [`Rsrc`] container.
+
+### impl BlockRef
+
+```rust
+impl<'r, 'a> BlockRef {
+    pub fn ident(&self) -> [u8; N];
+    pub fn section_count(&self) -> usize;
+    pub fn sections(&self) -> impl Trait;
+    pub fn section(&self, index: u32) -> Result<Option<SectionRef<'a>>>;
+    pub fn single_section(&self) -> Result<SectionRef<'a>>;
+}
+```
+
+
+### SectionRef
+
+```rust
+#[derive(Clone, Copy, Debug)]
+pub struct SectionRef<'a> {
+}
+```
+
+A borrowed reference to one section's stored payload in an [`Rsrc`] container.
+
+### impl SectionRef
+
+```rust
+impl<'a> SectionRef {
+    pub fn ident(&self) -> [u8; N];
+    pub fn index(&self) -> u32;
+    pub fn name_offset(&self) -> u32;
+    pub fn raw_data(&self) -> &'a [u8];
+    pub fn decode(&self, coding: Coding) -> Result<Cow<'a, [u8]>>;
+}
+```
+
+
+### OwnedSection
+
+```rust
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OwnedSection {
+}
+```
+
+An owned, editable section in an [`OwnedRsrc`] container.
+
+### impl OwnedSection
+
+```rust
+impl OwnedSection {
+    pub fn ident(&self) -> [u8; N];
+    pub fn index(&self) -> u32;
+    pub fn data(&self) -> &[u8];
+    pub fn set_data(&mut self, data: Vec<u8>);
+}
+```
+
+
+### OwnedRsrc
+
+```rust
+#[derive(Clone, Debug)]
+pub struct OwnedRsrc {
+}
+```
+
+An owned, writable RSRC format-3 container that preserves untouched sections
+and the block-info table byte for byte.
+
+### impl OwnedRsrc
+
+```rust
+impl OwnedRsrc {
+    pub fn parse(bytes: &[u8]) -> Result<Self>;
+    pub fn file_type(&self) -> FileType;
+    pub fn sections(&self) -> &[OwnedSection];
+    pub fn section(&self, ident: &[u8; N], index: u32) -> Option<&OwnedSection>;
+    pub fn section_mut(&mut self, ident: &[u8; N], index: u32) -> Option<&mut OwnedSection>;
+    pub fn write(&self) -> Result<Vec<u8>>;
+    pub fn write_repacked(&self) -> Result<Vec<u8>>;
+}
+```
+
+
+### RsrcBuilder
+
+```rust
+pub struct RsrcBuilder {
+}
+```
+
+Builder for constructing synthetic RSRC format-3 containers.
+
+### impl RsrcBuilder
+
+```rust
+impl RsrcBuilder {
+    pub fn new(file_type: FileType) -> Self;
+    pub fn add_section(self, ident: [u8; N], index: u32, data: Vec<u8>) -> Self;
+    pub fn build(self) -> Result<Vec<u8>>;
+}
+```
+
+
+
+## src\vctp.rs
+
+### MAX_VCTP_ENTRIES
+
+```rust
+pub const MAX_VCTP_ENTRIES: usize
+```
+
+Upper bound on flat or top-level entries in a `VCTP` pool.
+
+### Vctp
+
+```rust
+#[derive(Clone, Debug)]
+pub struct Vctp {
+}
+```
+
+A decoded `VCTP` consolidated type pool with pre-indexed descriptor offsets.
+
+### impl Vctp
+
+```rust
+impl Vctp {
+    pub fn parse(decoded: Vec<u8>) -> Result<Self>;
+    pub fn raw(&self) -> &[u8];
+    pub fn flat_offsets(&self) -> &[usize];
+    pub fn top_level(&self) -> &[usize];
+    pub fn connector_pane_pattern(&self, conp_type_id: usize) -> Result<Option<u8>>;
+}
+```
+
+
+### read_td_header
+
+```rust
+pub fn read_td_header(decoded: &[u8], cursor: &mut usize) -> Result<(u8, u8, usize)>
+```
+
+Reads a Type Descriptor's `(type_code, flags, whole_entry_length)` header.
+
+`cursor` must point to the descriptor's encoded length and advances past
+that length and the two-byte type/flags word.
+
+### read_variable
+
+```rust
+pub fn read_variable(decoded: &[u8], cursor: &mut usize) -> Result<usize>
+```
+
+Reads LabVIEW's 16-or-32-bit variable-size field.
+
+Values with the first word's high bit set consume a second word; truncated
+input returns `Error::Malformed` without substituting a value.
+
+
+## src\version.rs
+
+### Version
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Version {
+    pub major: u8,
+    pub minor: u8,
+    pub bugfix: u8,
+    pub stage: u8,
+    pub build: u16,
+}
+```
+
+The five components encoded in a LabVIEW version word.
+
+### impl Version
+
+```rust
+impl Version {
+    pub fn from_word(word: u32) -> Result<Self>;
+}
+```
+
+
+
+## src\xml.rs
+
+### XmlKind
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum XmlKind {
+    Project,
+    Library,
+    Class,
+}
+```
+
+The LabVIEW XML container kind represented by the document root element.
+
+### impl XmlKind
+
+```rust
+impl XmlKind {
+    pub fn from_extension(extension: &str) -> Option<Self>;
+    pub fn root_tag(self) -> &'static str;
+    pub fn description_property(self) -> &'static str;
+}
+```
+
+
+### XmlDocument
+
+```rust
+pub struct XmlDocument<'a> {
+}
+```
+
+A parsed LabVIEW XML container document backed by a borrowed UTF-8 buffer.
+
+### impl XmlDocument
+
+```rust
+impl<'a> XmlDocument {
+    pub fn parse(bytes: &'a [u8], expected_kind: XmlKind) -> Result<Self>;
+    pub fn kind(&self) -> XmlKind;
+    pub fn source_only(&self) -> Result<Option<bool>>;
+    pub fn version(&self) -> Result<Version>;
+    pub fn description(&self) -> Result<Option<String>>;
+    pub fn vi_member_urls(&self) -> Result<Vec<String>>;
+    pub fn has_mutation_history(&self) -> bool;
+}
+```
+
+
+

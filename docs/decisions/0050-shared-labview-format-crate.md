@@ -388,14 +388,32 @@ confirmed when picked up.
 
 **Packaging and notices (original next step 2)**
 
-- [ ] Verify `dist-workspace.toml` (`members` is still `["cargo:."]`), the
-  `.deb` script under `packaging/`, and the MSI under `wix/` for the workspace
-  layout.
-- [ ] Move the detailed format-research notices from the root
-  `THIRD_PARTY_NOTICES.md` into `lv-file-format`; the crate's copy is only a
-  summary. Required before the crate can leave this repository.
-- [ ] Regenerate `llms.txt` and `llms-full.txt` with `cargo llms-txt` after the
-  next Rust change.
+- [x] `dist-workspace.toml`: `members = ["cargo:."]` stays correct, because the
+  root is a package and a workspace root and `lv-file-format` has no binary.
+  `packaging/build-deb.sh` and `wix/main.wxs` only build and package the root
+  package (`cargo deb` and `cargo run` select it by default), so they needed no
+  change.
+- [x] *(review)* Release gate: `.github/release-setup.yml` ran `cargo test
+  --locked` and `cargo clippy` without `--workspace`, so a release build never
+  ran the crate's tests, although CI did. Both now pass `--workspace`, and the
+  inlined steps in `.github/workflows/release.yml` were edited to match by hand.
+  Confirm with `dist generate --check` (cargo-dist 0.34.0) before relying on it;
+  that was not run when this was written.
+- [x] Format-research notices moved into the crate. The format-keyed provenance
+  (sources, dates, original findings) is in `lv-file-format/THIRD_PARTY_NOTICES.md`
+  by area. The root `THIRD_PARTY_NOTICES.md` keeps the license list, the
+  statement that no code was copied, and a table of WireLint's rule-level
+  interpretations that links to the crate sections; decision records for rules
+  still link to the root file. The crate notices link to WireLint's decision
+  records, and those links need rewriting when the crate leaves the repository.
+  lvpm's `PROVENANCE.md` is not yet consolidated.
+- [x] LLM context: `cargo llms-txt` run on the root produces only ordering and
+  timestamp noise (it covers just the root package), so the root pair was not
+  regenerated. The crate now has its own pair (`cargo llms-txt --path
+  lv-file-format`), recorded as an amendment to decision 0047 and added to
+  `AGENTS.md` and `CONTRIBUTING.md`.
+- [ ] Consolidate lvpm's `PROVENANCE.md` into the crate notices when the lvpm
+  validation starts.
 
 **Tests (original next step 3 and Part 3 test strategy)**
 
