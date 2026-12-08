@@ -54,12 +54,8 @@ pub(super) fn parse(bytes: &[u8]) -> io::Result<Vec<CallLink>> {
         let path = object
             .path
             .components
-            .into_iter()
-            .map(|component| {
-                std::str::from_utf8(&component)
-                    .map(str::to_owned)
-                    .unwrap_or_else(|_| component.iter().map(|byte| char::from(*byte)).collect())
-            })
+            .iter()
+            .map(|component| super::path_component_text(component))
             .collect();
         links.push(CallLink {
             name: object.qualified_name,

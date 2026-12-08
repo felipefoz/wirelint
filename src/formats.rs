@@ -109,15 +109,6 @@ impl Version {
         let minor = minor.parse().ok()?;
         (major <= 99 && minor <= 9).then_some(Self { major, minor })
     }
-
-    /// Decodes the major and minor BCD digits of a LabVIEW version word.
-    fn from_word(word: u32) -> io::Result<Self> {
-        let version = lv_file_format::Version::from_word(word).map_err(io::Error::from)?;
-        Ok(Self {
-            major: version.major,
-            minor: version.minor,
-        })
-    }
 }
 
 impl std::fmt::Display for Version {
@@ -285,6 +276,13 @@ pub fn directive_rule(text: &[u8]) -> Option<&[u8]> {
     }
     let rule = tokens.next()?;
     tokens.next().is_none().then_some(rule)
+}
+
+/// Converts a flattened path component to text, reading non-UTF-8 bytes as Latin-1.
+fn path_component_text(component: &[u8]) -> String {
+    std::str::from_utf8(component)
+        .map(str::to_owned)
+        .unwrap_or_else(|_| component.iter().map(|byte| char::from(*byte)).collect())
 }
 
 /// Creates a contextual format error without substituting a setting value.

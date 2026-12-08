@@ -319,9 +319,8 @@ let out = rsrc.write();                       // untouched sections reproduced e
   crate's flattened-default reader reports individual malformed, unsupported,
   or over-limit controls alongside successfully decoded values. WireLint
   retains decision 0030's policy of skipping those controls. Its remaining
-  format modules assemble analysis facts or apply WireLint policy; the `VILB`
-  owner lookup still searches raw link bytes and needs a behavior-preserving
-  migration to a typed link API. Format tests that depend on WireLint's fixture
+  format modules assemble analysis facts or apply WireLint policy, and the
+  `VILB` owner lookup uses the typed link API in tolerant mode. Format tests that depend on WireLint's fixture
   corpus remain in WireLint. The shared crate has a format-reference summary;
   the root notices retain the detailed research. The crate includes its MIT
   license in its own package.
@@ -332,29 +331,101 @@ let out = rsrc.write();                       // untouched sections reproduced e
   research. `rea-labview-file-format` cannot be pulled.
 - Reference code and fixtures are research aids, never dependencies.
 
-### Next steps
-1. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
-   crate on a branch and running its `linkfix` tests (adding any missing
-   per-kind link writers such as class-API / .NET tail reflow and `edit_blocks`
-   needed by lvpm).
-2. Verify `dist-workspace.toml` and release packaging for the workspace layout.
-   The detailed format-research notices still need to move into `lv-file-format`
-   before it can be separated from this repository.
-3. Replace WireLint's raw `VILB` search with a typed link lookup only after
-   checking its behavior on existing fixtures and unsupported link kinds.
-   Move or replace the shared crate's corpus-dependent tests before separating
-   its repository.
+### Progress tracker
+
+Last reviewed at commit `d222e34` plus the uncommitted `VILB` migration. Tick an item when it lands and name the
+commit; add new items at the end of their group. Items marked *(review)* come
+from a code review of the migration, not from the original plan, and should be
+confirmed when picked up.
+
+**Done**
+
+- [x] Primitives, errors, `Version`, `Pth` (PTH0/1/2), XML reader (`90b111e`,
+  `aa3b30b`).
+- [x] RSRC container (borrowed, owned, builder, zlib, strict mode, `Limits`)
+  (`aa3b30b`).
+- [x] Block decoders, `Vctp`, heap walker, `DiagramGraph` (`fe57aae`,
+  `555fbc6`).
+- [x] Link sections: strict and tolerant parse, lossless write, typed `Rsrc`
+  accessor (`3e37e4d`).
+- [x] Dataflow tracing moved out of `src/formats` (`39ae9c8`).
+- [x] Default-data decoding moved into the crate (`d222e34`).
+- [x] CI runs tests and Clippy with `--workspace`.
+
+**WireLint migration**
+
+- [x] Replace the raw `VILB`/`PTH0` byte search with a typed lookup
+  (`read_vi_library_link` in `src/formats/rsrc.rs`; uncommitted). It must use
+  `LinkParseMode::Tolerant`, not strict: on the repository's 52 binary VI
+  fixtures strict parsing of `LIvi` fails on 22 (`VIVI` and `VIPI` links), while
+  tolerant parsing succeeds on all and finds `VILB` where it exists. Lint and
+  security output on `tests/fixtures` is identical before and after. Known
+  differences: a `VILB` byte pattern inside another record no longer counts as
+  an owner; a missing or unparsable `PTH0` after `VILB` is now a link-table
+  parse error; and an `LIvi` whose unknown tail has no findable next boundary is
+  an error where the raw scan ignored it. `read_pth0` and its path-type mapping
+  are deleted, and the shared component-to-text helper replaced two copies.
+  The synthetic `vi_with_library_path` fixture previously wrote a bare
+  `VILBPTH0` record that is not a real link list; it now writes the real
+  grammar, and `vi_with_link_section` takes raw `LIvi` bytes for tests.
+- [x] *(review)* `read_call_links` now reads the version with
+  `rsrc.lvsr()?.version()` (uncommitted). A VI with no `LIbd` returns no links
+  without reading `LVSR`; the other fact readers still reject a malformed
+  `LVSR`.
+- [ ] *(review)* Decide whether rules keep WireLint's two-field `Version`
+  (`src/formats.rs`) or use the crate's five-component one, and record the
+  answer here.
+
+**lvpm validation (original next step 1)**
+
+- [ ] Swap lvpm's `Rsrc`, `Pth` and `LinkSection` for the crate on a branch and
+  run its `linkfix` tests.
+- [ ] Add the writer knowledge lvpm needs: per-kind link decoders beyond
+  `IUVI` and `VILB`, class-API, .NET and `VILSPathRef` tail reflow, the
+  `NO_PADS` list, class-link tails from version 16 and the class-parents list
+  from version 20, `TCPI` records, and an `edit_blocks` equivalent.
+- [ ] Add the optional MD5 feature for `BDPW` and heap hash recomputation.
+
+**Packaging and notices (original next step 2)**
+
+- [ ] Verify `dist-workspace.toml` (`members` is still `["cargo:."]`), the
+  `.deb` script under `packaging/`, and the MSI under `wix/` for the workspace
+  layout.
+- [ ] Move the detailed format-research notices from the root
+  `THIRD_PARTY_NOTICES.md` into `lv-file-format`; the crate's copy is only a
+  summary. Required before the crate can leave this repository.
+- [ ] Regenerate `llms.txt` and `llms-full.txt` with `cargo llms-txt` after the
+  next Rust change.
+
+**Tests (original next step 3 and Part 3 test strategy)**
+
+- [ ] Move or replace the crate's corpus-dependent tests before separating the
+  repository; format tests that need WireLint's fixtures stay in WireLint.
+- [ ] Shared synthetic fixture builder and a per-flag fixture set.
+- [ ] Parse-then-write equality test on every fixture.
+- [ ] Decompressed-section comparison for edited files.
+- [ ] Truncation test: every prefix of each fixture returns an error without
+  panicking. *(review)* The crate has this only for paths; WireLint's
+  `rejects_every_truncated_prefix_without_panicking` has not been mirrored.
+- [ ] Pin the relative-path join rule with a crate-level test (empty component
+  means one level up).
+- [ ] *(review)* Dedicated tests for `heap/graph.rs`, which has none of its own.
+
+**Publication**
+
+- [ ] Decide whether lvpm adopts the crate before or after publication, then
+  move the crate to its own repository and drop `publish = false`.
 
 ### Open items to confirm before relying on them
-- Class-link version gates (16, 20) and the nested type-descriptor size rule:
+- [ ] Class-link version gates (16, 20) and the nested type-descriptor size rule:
   labview-mcp's own load tests; confirm on a corpus.
-- Every `LVSR` mask other than those WireLint already uses (Part 2).
-- `PTH1`/`PTH2` UTF-8 handling and the join rule for relative paths.
-- Whether `instrState` bit 29 or `execFlags` bit 12 is the saved-breakpoint
+- [ ] Every `LVSR` mask other than those WireLint already uses (Part 2).
+- [ ] `PTH1`/`PTH2` UTF-8 handling and the join rule for relative paths.
+- [ ] Whether `instrState` bit 29 or `execFlags` bit 12 is the saved-breakpoint
   indicator, ideally by saving a VI with and without a breakpoint in LabVIEW.
-- Reconcile lvpm's 23-block and labview-mcp's 7-block compiled-code lists.
-- The version stage and build split, against real files, because the rejected
+- [ ] Reconcile lvpm's 23-block and labview-mcp's 7-block compiled-code lists.
+- [ ] The version stage and build split, against real files, because the rejected
   source disagrees with pylabview.
-- Pylavi's container asserts (data offset 32, metadata directly after data) are
+- [ ] Pylavi's container asserts (data offset 32, metadata directly after data) are
   stricter than pylabview's header chain; the strict mode should be validated
   against files pylabview accepts.

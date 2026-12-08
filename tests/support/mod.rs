@@ -11,10 +11,19 @@ pub fn vi_with_library_link(library: &str) -> Vec<u8> {
 
 /// Builds a VI with the supplied relative PTH0 owner path components.
 ///
-/// Empty components ascend one level from the VI file. Each component must
-/// fit in one byte of length; no LabVIEW installation is needed.
+/// The `LIvi` table holds one `VILB` link in the real list grammar (root marker,
+/// `LVIN` list, one object, terminator). Empty components ascend one level from
+/// the VI file. Each component must fit in one byte of length; no LabVIEW
+/// installation is needed.
 pub fn vi_with_library_path(components: &[&str]) -> Vec<u8> {
-    let mut link = b"VILBPTH0".to_vec();
+    let mut link = Vec::new();
+    link.extend_from_slice(&1u16.to_be_bytes());
+    link.extend_from_slice(b"LVIN");
+    link.extend_from_slice(&1u32.to_be_bytes());
+    link.extend_from_slice(&2u16.to_be_bytes());
+    link.extend_from_slice(b"VILB");
+    link.extend_from_slice(&0u32.to_be_bytes());
+    link.extend_from_slice(b"PTH0");
     let path_size: usize = components.iter().map(|component| 1 + component.len()).sum();
     link.extend_from_slice(&u32::try_from(4 + path_size).unwrap().to_be_bytes());
     link.extend_from_slice(&1u16.to_be_bytes());
@@ -23,7 +32,13 @@ pub fn vi_with_library_path(components: &[&str]) -> Vec<u8> {
         link.push(u8::try_from(component.len()).expect("fixture path component is too long"));
         link.extend_from_slice(component.as_bytes());
     }
+    link.extend_from_slice(&2u32.to_be_bytes());
+    link.extend_from_slice(&3u16.to_be_bytes());
+    vi_with_link_section(&link)
+}
 
+/// Builds the supported VI subset around caller-supplied `LIvi` section bytes.
+pub fn vi_with_link_section(link: &[u8]) -> Vec<u8> {
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     encoder.write_all(&[0, 0, 0, 0]).unwrap();
     let mut panel = 4u32.to_be_bytes().to_vec();
@@ -46,7 +61,7 @@ pub fn vi_with_library_path(components: &[&str]) -> Vec<u8> {
     put(&mut bytes, 36, 0x20008000);
     put(&mut bytes, 44, 1 << 10);
     put(&mut bytes, 104, link.len() as u32);
-    bytes[108..108 + link.len()].copy_from_slice(&link);
+    bytes[108..108 + link.len()].copy_from_slice(link);
     put(&mut bytes, 32 + panel_offset, panel.len() as u32);
     bytes[36 + panel_offset..36 + panel_offset + panel.len()].copy_from_slice(&panel);
 

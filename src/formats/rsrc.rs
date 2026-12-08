@@ -4,7 +4,7 @@
 //! THIRD_PARTY_NOTICES.md. No compiled-code blocks are interpreted or executed.
 
 use super::{FactOptions, FileFacts, Version, invalid};
-use lv_file_format::{BlockRef, Rsrc};
+use lv_file_format::{LinkBlock, LinkParseMode, PathKind, Rsrc};
 use std::io;
 use std::path::PathBuf;
 
@@ -168,18 +168,14 @@ pub(super) fn read_call_links(
         return Ok(None);
     }
     let links = rsrc.single_section(b"LIbd").map_err(io::Error::from)?;
-    let version = rsrc
-        .single_section(b"LVSR")
-        .map_err(io::Error::from)?
-        .map(|section| {
-            let word = u32::from_be_bytes(slice(section.raw_data(), 0, 4)?.try_into().unwrap());
-            Version::from_word(word)
-        })
-        .transpose()?;
     let Some(links) = links else {
         return Ok(Some(Vec::new()));
     };
-    if version.is_none_or(|version| version.major < 14) {
+    let version = rsrc
+        .lvsr()
+        .and_then(|lvsr| lvsr.version())
+        .map_err(io::Error::from)?;
+    if version.major < 14 {
         return Err(invalid(
             "LIbd call analysis requires saved LabVIEW 14.0 or newer",
         ));
@@ -272,7 +268,7 @@ pub(super) fn read_facts_with_options(
 
     let linked_library = if options.orphaned_vi && is_vi {
         match rsrc.block(b"LIvi").map_err(io::Error::from)? {
-            Some(block) => read_vi_library_link(block)?,
+            Some(_) => read_vi_library_link(&rsrc)?,
             None => None,
         }
     } else {
@@ -349,70 +345,43 @@ pub(super) fn read_facts_with_options(
 }
 
 /// Reads the owning `.lvlib` path from the VI's `VILB` entry in its `LIvi` table.
-fn read_vi_library_link(block: BlockRef<'_, '_>) -> io::Result<Option<PathBuf>> {
-    let section = block
-        .section(0)
-        .map_err(io::Error::from)?
-        .ok_or_else(|| invalid("missing LIvi section 0"))?;
-    read_vilb_path(section.raw_data())
-}
-
-/// Finds the VI-relative PTH0 owner path, translating empty components to `..`.
-fn read_vilb_path(payload: &[u8]) -> io::Result<Option<PathBuf>> {
-    let mut vilb = None;
-    for (offset, tag) in payload.windows(4).enumerate() {
-        if tag == b"VILB" && vilb.replace(offset).is_some() {
-            return Err(invalid("multiple VILB entries in LIvi"));
-        }
-    }
-    let Some(vilb) = vilb else {
+///
+/// Real `LIvi` tables also hold kinds with no dedicated decoder (`VIVI`, `VIPI`),
+/// so the table is read in tolerant mode and only the `VILB` objects are used.
+/// Zero entries, or one that is not a non-empty relative path, mean no owner;
+/// more than one `VILB` entry is ambiguous and is an error.
+fn read_vi_library_link(rsrc: &Rsrc<'_>) -> io::Result<Option<PathBuf>> {
+    let Some(table) = rsrc
+        .link_section(LinkBlock::Vi, LinkParseMode::Tolerant)
+        .map_err(|error| invalid(format!("LIvi links: {error}")))?
+    else {
+        return Err(invalid("missing LIvi section 0"));
+    };
+    let mut owners = table.objects.iter().filter(|link| &link.ident == b"VILB");
+    let Some(owner) = owners.next() else {
         return Ok(None);
     };
-    let path_tag = payload[vilb + 4..]
-        .windows(4)
-        .position(|tag| tag == b"PTH0")
-        .map(|offset| vilb + 4 + offset)
-        .ok_or_else(|| invalid("VILB entry is missing its PTH0 path"))?;
-    let (path_type, components) = read_pth0(payload, path_tag)?;
-    if path_type != 1 || components.is_empty() {
+    if owners.next().is_some() {
+        return Err(invalid("multiple VILB entries in LIvi"));
+    }
+    if owner.path.kind != PathKind::Relative || owner.path.components.is_empty() {
         return Ok(None);
     }
-    let mut path = PathBuf::new();
-    for component in components {
-        path.push(if component.is_empty() {
-            ".."
-        } else {
-            &component
-        });
-    }
-    Ok(Some(path))
-}
-
-/// Decodes a bounded PTH0 record without interpreting absolute/token paths.
-pub(super) fn read_pth0(payload: &[u8], offset: usize) -> io::Result<(u16, Vec<String>)> {
-    let remainder = payload
-        .get(offset..)
-        .ok_or_else(|| invalid("expected PTH0 path record"))?;
-    let (path, _) = lv_file_format::Pth::parse_prefix(remainder).map_err(io::Error::from)?;
-    if path.encoding != lv_file_format::PathEncoding::Pth0 {
-        return Err(invalid("expected PTH0 path record"));
-    }
-    let path_type = match path.kind {
-        lv_file_format::PathKind::Absolute => 0,
-        lv_file_format::PathKind::Relative => 1,
-        lv_file_format::PathKind::NotAPath => 2,
-        lv_file_format::PathKind::Unc => 3,
-    };
-    let components = path
-        .components
-        .into_iter()
-        .map(|component| {
-            std::str::from_utf8(&component)
-                .map(str::to_owned)
-                .unwrap_or_else(|_| component.iter().map(|byte| char::from(*byte)).collect())
-        })
-        .collect();
-    Ok((path_type, components))
+    // An empty component ascends one level from the VI's folder.
+    Ok(Some(
+        owner
+            .path
+            .components
+            .iter()
+            .map(|component| {
+                if component.is_empty() {
+                    "..".to_owned()
+                } else {
+                    super::path_component_text(component)
+                }
+            })
+            .collect(),
+    ))
 }
 
 /// Returns a bounded byte range, rejecting overflow and truncated resources.
@@ -1039,6 +1008,89 @@ mod tests {
             read_facts(&bytes, false, false).unwrap().has_description,
             None
         );
+    }
+
+    /// Encodes one `LIvi` link object: marker, ident, empty name, PTH0, flags, tail.
+    fn link_object(ident: &[u8; 4], path_kind: u16, parts: &[&str], tail: &[u8]) -> Vec<u8> {
+        let mut object = 2u16.to_be_bytes().to_vec();
+        object.extend_from_slice(ident);
+        object.extend_from_slice(&0u32.to_be_bytes());
+        object.extend_from_slice(b"PTH0");
+        let size: usize = parts.iter().map(|part| 1 + part.len()).sum();
+        object.extend_from_slice(&u32::try_from(4 + size).unwrap().to_be_bytes());
+        object.extend_from_slice(&path_kind.to_be_bytes());
+        object.extend_from_slice(&u16::try_from(parts.len()).unwrap().to_be_bytes());
+        for part in parts {
+            object.push(u8::try_from(part.len()).unwrap());
+            object.extend_from_slice(part.as_bytes());
+        }
+        object.extend_from_slice(&2u32.to_be_bytes());
+        object.extend_from_slice(tail);
+        object
+    }
+
+    /// Wraps link objects in the list grammar of a version-14-and-newer table.
+    fn link_table(objects: &[Vec<u8>]) -> Vec<u8> {
+        let mut table = 1u16.to_be_bytes().to_vec();
+        table.extend_from_slice(b"LVIN");
+        table.extend_from_slice(&u32::try_from(objects.len()).unwrap().to_be_bytes());
+        for (index, object) in objects.iter().enumerate() {
+            // Idents are 4-byte aligned within the section, so an object followed
+            // by another must be a multiple of four bytes long.
+            if index + 1 < objects.len() {
+                assert_eq!(object.len() % 4, 0, "fixture object breaks ident alignment");
+            }
+            table.extend_from_slice(object);
+        }
+        table.extend_from_slice(&3u16.to_be_bytes());
+        table
+    }
+
+    fn linked_library(link_section: &[u8]) -> io::Result<Option<PathBuf>> {
+        let bytes = crate::test_support::vi_with_link_section(link_section);
+        super::super::read_facts_with_options(
+            std::path::Path::new("member.vi"),
+            &bytes,
+            FactOptions {
+                orphaned_vi: true,
+                ..Default::default()
+            },
+        )
+        .map(|facts| facts.0.linked_library)
+    }
+
+    #[test]
+    fn finds_the_owning_library_beside_link_kinds_without_a_decoder() {
+        // The VIVI tail is opaque; the tolerant scan must stop at the next object.
+        let table = link_table(&[
+            link_object(b"VIVI", 0, &["a"], &[0; 4]),
+            link_object(b"VILB", 1, &["", "Owner.lvlib"], &[]),
+        ]);
+        assert_eq!(
+            linked_library(&table).unwrap(),
+            Some(PathBuf::from("..").join("Owner.lvlib"))
+        );
+    }
+
+    #[test]
+    fn ignores_absolute_or_empty_owner_paths_and_tables_without_an_owner() {
+        for table in [
+            link_table(&[link_object(b"VILB", 0, &["C:", "Owner.lvlib"], &[])]),
+            link_table(&[link_object(b"VILB", 1, &[], &[])]),
+            link_table(&[]),
+        ] {
+            assert_eq!(linked_library(&table).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_malformed_owner_tables() {
+        let owner = || link_object(b"VILB", 1, &["", "Owner1.lvlib"], &[]);
+        let error = linked_library(&link_table(&[owner(), owner()])).unwrap_err();
+        assert!(error.to_string().contains("multiple VILB"), "{error}");
+        let mut truncated = link_table(&[owner()]);
+        truncated.truncate(truncated.len() - 6);
+        assert!(linked_library(&truncated).is_err());
     }
 
     #[test]
