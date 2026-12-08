@@ -115,20 +115,25 @@ impl<'a> Reader<'a> {
 
     fn path(&mut self) -> io::Result<Vec<String>> {
         let start = self.position;
-        if self.take(4)? != b"PTH0" {
+        let remainder = self
+            .bytes
+            .get(start..)
+            .ok_or_else(|| invalid("unsupported LIbd path encoding"))?;
+        let (path, consumed) =
+            lv_file_format::Pth::parse_prefix(remainder).map_err(io::Error::from)?;
+        if path.encoding != lv_file_format::PathEncoding::Pth0 {
             return Err(invalid("unsupported LIbd path encoding"));
         }
-        let length = rsrc::number(self.bytes, self.position)?;
-        self.take(4)?;
-        if length == 0 {
-            if self.take(4)? != [0; 4] {
-                return Err(invalid("invalid empty LIbd PTH0 path"));
-            }
-            return Ok(Vec::new());
-        }
-        self.take(length)?;
-        let (_, components) = rsrc::read_pth0(self.bytes, start)?;
-        Ok(components)
+        self.position += consumed;
+        Ok(path
+            .components
+            .into_iter()
+            .map(|component| {
+                std::str::from_utf8(&component)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|_| component.iter().map(|byte| char::from(*byte)).collect())
+            })
+            .collect())
     }
 }
 

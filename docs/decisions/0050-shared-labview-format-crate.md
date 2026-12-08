@@ -1,6 +1,6 @@
 # Shared LabVIEW format crate
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 
 This record is also a handoff. Part 1 is the decision. Parts 2 to 5 hold the
@@ -36,13 +36,14 @@ keeps unknown tails raw.
 ### Decision
 
 - Move format code into a library crate in a Cargo workspace with the
-  `wirelint` binary. Keep it `publish = false` until lvpm has adopted it and
-  the API has settled, then move it to its own repository and publish it. The
-  crate name is open.
+  `wirelint` binary. Name it `lv-file-format`, license it MIT, and keep it
+  `publish = false` until lvpm has adopted it and the API has settled; then
+  move it to its own repository and publish it.
 - The crate contains no policy: no rule IDs, no configuration, no
-  `#wirelint-ignore`. Fact assembly (`FileFacts`), suppression directives,
-  dataflow and taint analysis, and XML project/library/class facts stay in
-  WireLint.
+  `#wirelint-ignore`. `FileFacts` assembly, suppression directives, dataflow,
+  and taint analysis stay in WireLint. The crate owns format-level decoding
+  for VI/RSRC and LabVIEW XML project, library, and class files; WireLint
+  continues to decide how decoded values become rule facts.
 - Layers:
   - byte reader and writer primitives (big-endian integers, alignment, Pascal
     strings, bounded counts);
@@ -51,7 +52,8 @@ keeps unknown tails raw.
   - the RSRC container with header chain, blocks, sections and codings;
   - typed block decoders;
   - per-kind link decoders;
-  - the heap and diagram graph.
+  - the heap and diagram graph;
+  - format-level readers for LabVIEW XML project, library, and class files.
 
   Typed accessors live on the container, so cross-block dependencies (the
   version from `LVSR`, type descriptors from `VCTP`) are resolved in one
@@ -64,9 +66,14 @@ keeps unknown tails raw.
 - Lossless: untouched sections keep their raw bytes, so writing a parsed file
   reproduces it exactly. Edited sections are re-encoded and verified by
   comparing decompressed contents (see Part 2, round trip).
-- Minimal dependencies: `flate2`, with hashing behind an optional feature. XML
-  stays out of the core because WireLint (`roxmltree`) and lvpm (`quick-xml`,
-  byte-range edits) use different libraries.
+- Minimal dependencies: `flate2` and the existing `roxmltree` XML reader, with
+  hashing behind an optional feature. WireLint's current XML reader uses
+  `roxmltree` for root, direct-child, descendant, attribute, and text queries.
+  lvpm uses `quick-xml` to locate source-only XML tags while preserving and
+  editing the original byte ranges. These are different jobs, so the first
+  XML migration keeps `roxmltree`; changing to `quick-xml` would require
+  preserving current tree-query and malformed-input behavior and is not a
+  prerequisite for the shared crate.
 - Source policy: pylabview, pylavi, labview-mcp and lvpm are format references
   under [decision 0001](0001-project-identity-and-format-references.md).
   Porting a table or layout from an MIT or public-domain source is allowed only
@@ -77,7 +84,8 @@ keeps unknown tails raw.
 ### Alternatives
 
 - **Keep `src/formats/` in the binary crate and only reorganize it.** Fixes the
-  mess but leaves lvpm with its own copy of the container and link code.
+  mess but leaves lvpm with its own copy of the container and link code, and
+  keeps XML-format interpretation unavailable to the shared library.
 - **Depend on lvpm's code.** It is a package manager with network, database and
   Windows dependencies, and its container is not shaped for read-only analysis.
 - **Port pylabview wholesale.** labview-mcp estimates about 11k lines for a
@@ -96,9 +104,7 @@ keeps unknown tails raw.
   writing, and the source policy above applies.
 - `THIRD_PARTY_NOTICES.md` and lvpm's `PROVENANCE.md` should be consolidated in
   the crate's own notices.
-- Both projects are MIT-compatible. The crate would use `MIT OR Apache-2.0` to
-  match lvpm, which needs every contributor's agreement and has not been
-  checked.
+- The crate uses MIT, which is already one of lvpm's offered licenses.
 
 ## Part 2: Format knowledge
 
@@ -240,8 +246,8 @@ LabVIEW loads, which I did not reproduce.
 |---|---|---|---|---|
 | pylabview | `bc31b96` | MIT | Primary | Full read and write, XML export, about 32.8k lines. `LVblock.py` (7.0k), `LVlinkinfo.py` (4.5k), `LVdatatype.py` (3.4k), `LVheap.py` (2.9k). Layout authority except where measured corrections below apply. |
 | pylavi | `55acb23` | Public domain | `LVSR` semantics, container invariants | Read-only; about 2.6k lines; asserts abort the whole file; decodes only `LVSR`, `BDPW`, `vers`; no zlib; fixtures are tiny LabVIEW 21 to 26 files; `LVSR` test bytes from 8.2.1 to 23d6. Its comparisons with pylabview were written from memory by the agent. |
-| labview-mcp | `b1bce2c` | MIT | Measured corrections | C# with no RSRC writer; native decoders are ported from WireLint v0.2.0 (MIT notice in `LvFileAudit.cs`); everything else runs a bundled, patched pylabview (32 patches, applied to the runtime copy only; provenance in `tools/pylabview/VENDOR.md`). Its offline cross-check on 2,150 files agreed with pylabview on every field. Its `VENDOR.md` cites pylabview commit `69768647…`, which is **not in the local pylabview clone**, so treat its patches as measurements, not upstream behavior. `AIXML_Full.md` at its root is about AI-XML authoring, not the binary format. |
-| lvpm | `720822b` | MIT OR Apache-2.0 | Writable container and link rewriting | Needs no heap decoding beyond inflating `BDHc`/`BDHb`. Uses `anyhow` and `quick-xml`. Refuses files before 8.6 by its own policy; the format does not require it. `PROVENANCE.md` documents its sources. |
+| labview-mcp | `b74355c` | MIT | Measured corrections | C# with no RSRC writer; native decoders are ported from WireLint v0.2.0 (MIT notice in `LvFileAudit.cs`); everything else runs a bundled, patched pylabview (32 patches, applied to the runtime copy only; provenance in `tools/pylabview/VENDOR.md`). Its offline cross-check on 2,150 files agreed with pylabview on every field. Its `VENDOR.md` cites pylabview commit `69768647…`, which is **not in the local pylabview clone**, so treat its patches as measurements, not upstream behavior. `AIXML_Full.md` at its root is about AI-XML authoring, not the binary format. |
+| lvpm | `911eed8` | MIT OR Apache-2.0 | Writable container and link rewriting | Needs no heap decoding beyond inflating `BDHc`/`BDHb`. Uses `anyhow` and `quick-xml`. Refuses files before 8.6 by its own policy; the format does not require it. `PROVENANCE.md` documents its sources. |
 | rea-labview-file-format | n/a (not a git repository) | None stated | Hints only | No license, README, author or provenance statement. Findings come from disassembling NI's shared libraries and the LabVIEW 2026 Q3 (26.3.1) Linux build, citing NI symbol names and addresses, so it is not clean-room, and whether its reuse is compatible with NI's license terms is not decided here. Covers container validation, `VCTP` and type codes, and the version word. Does not cover heaps, link info or DFDS. Its `typecode_registrations.txt` lists `0x20` as both `gVoidFactory` and `gBooleanU16Factory`, so that list is unreliable. It contains `.claude/settings.json`, which enables a plugin; it was not acted on, and the folder should not be used as a working directory for Claude Code. |
 
 No outright contradiction between sources was found apart from the version
@@ -263,7 +269,7 @@ are listed under open items.
 
 ## Part 4: Proposed API
 
-The crate name and exact signatures are open; this is the intended shape.
+The exact signatures are open; this is the intended shape.
 
 ```rust
 let rsrc = Rsrc::parse(&bytes)?;             // borrows; Rsrc::into_owned() to edit
@@ -293,11 +299,14 @@ let out = rsrc.write();                       // untouched sections reproduced e
 ## Part 5: Handoff
 
 ### Status
-- Decided in principle: workspace split, layering, strictness, losslessness and
-  source policy (Part 1). Not decided: the crate name, the crate license, and
-  whether lvpm adopts it before or after publication.
-- Nothing has been implemented. This record is the only change; `cargo`
-  validation does not apply to it. Check its links and tables only.
+- The crate name (`lv-file-format`), MIT license, workspace split, layering,
+  strictness, losslessness, source policy, and inclusion of XML format readers
+  are decided. Whether lvpm adopts the crate before or after publication is
+  open.
+- The initial workspace crate now contains bounded byte primitives, the
+  five-component version decoder, and PTH0/PTH1/PTH2 parsing and writing.
+  WireLint uses the shared version and path decoders, collapsing its previous
+  PTH0 implementations. XML parsing and the RSRC container have not yet moved.
 
 ### Environment
 - Reference repositories are in `.reference-repos/` (untracked), at the
@@ -306,20 +315,19 @@ let out = rsrc.write();                       // untouched sections reproduced e
 - Reference code and fixtures are research aids, never dependencies.
 
 ### Next steps
-1. Settle the crate name and license.
-2. Add the workspace skeleton and primitives (reader and writer, `Version`,
-   `Pth`), collapsing the three `PTH0` parsers. Keep `cargo test` green.
-3. Add the container with write support and round-trip tests, then migrate
+1. Move the XML format reader into the crate and preserve WireLint's current
+   `roxmltree` behavior; keep `FileFacts` and directive policy in WireLint.
+2. Add the container with write support and round-trip tests, then migrate
    WireLint onto it and move the container fixture builders.
-4. Move the block decoders out of `rsrc.rs`; keep `FileFacts` in WireLint
+3. Move the block decoders out of `rsrc.rs`; keep `FileFacts` in WireLint
    composing the crate's APIs and replace the eight flags with an options
    struct.
-5. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
+4. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
    directives in WireLint.
-6. Add the link sections with write support and per-kind decoders.
-7. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
+5. Add the link sections with write support and per-kind decoders.
+6. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
    crate on a branch and running its `linkfix` tests.
-8. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
+7. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
    consolidate the notices.
 
 ### Open items to confirm before relying on them
@@ -332,9 +340,6 @@ let out = rsrc.write();                       // untouched sections reproduced e
 - Reconcile lvpm's 23-block and labview-mcp's 7-block compiled-code lists.
 - The version stage and build split, against real files, because the rejected
   source disagrees with pylabview.
-- Whether `MIT OR Apache-2.0` is acceptable to all contributors.
-- Whether a separate amendment to decision 0001 is preferable to the note in
-  Part 1.
 - Pylavi's container asserts (data offset 32, metadata directly after data) are
   stricter than pylabview's header chain; the strict mode should be validated
   against files pylabview accepts.

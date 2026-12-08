@@ -3,7 +3,6 @@
 //! Components remain bytes: older path encodings are not necessarily UTF-8.
 //! Malformed records are analysis errors, not guessed path values.
 
-use super::{invalid, rsrc};
 use std::io;
 
 /// One scalar path value and the source object that owns it.
@@ -27,68 +26,19 @@ pub enum PathKind {
 
 /// Parses a single complete flattened PTH0, PTH1, or PTH2 value.
 pub(super) fn decode(data: &[u8], label: Option<Vec<u8>>, constant: bool) -> io::Result<PathValue> {
-    let ident = rsrc::slice(data, 0, 4)?;
-    let length = rsrc::number(data, 4)?;
-    let body_length = if ident == b"PTH0" && length == 0 {
-        4
-    } else {
-        length
+    let path = lv_file_format::Pth::parse(data).map_err(io::Error::from)?;
+    let kind = match path.kind {
+        lv_file_format::PathKind::Absolute => PathKind::Absolute,
+        lv_file_format::PathKind::Relative => PathKind::Relative,
+        lv_file_format::PathKind::NotAPath => PathKind::NotAPath,
+        lv_file_format::PathKind::Unc => PathKind::Unc,
     };
-    let body = rsrc::slice(data, 8, body_length)?;
-    if data.len() != 8 + body_length || body.len() < 4 {
-        return Err(invalid("invalid flattened path length"));
-    }
-
-    let (kind, count, width) = if ident == b"PTH0" {
-        let kind = match u16::from_be_bytes([body[0], body[1]]) {
-            0 => PathKind::Absolute,
-            1 => PathKind::Relative,
-            2 => PathKind::NotAPath,
-            3 => PathKind::Unc,
-            _ => return Err(invalid("unknown PTH0 path kind")),
-        };
-        (
-            kind,
-            Some(u16::from_be_bytes([body[2], body[3]]) as usize),
-            1,
-        )
-    } else if ident == b"PTH1" || ident == b"PTH2" {
-        let kind = match &body[..4] {
-            b"abs " => PathKind::Absolute,
-            b"rel " => PathKind::Relative,
-            b"!pth" => PathKind::NotAPath,
-            b"unc " => PathKind::Unc,
-            _ => return Err(invalid("unknown path kind")),
-        };
-        (kind, None, 2)
-    } else {
-        return Err(invalid("unknown flattened path format"));
-    };
-    let mut cursor = 4;
-    let mut components = Vec::new();
-    while cursor < body.len() {
-        let size = rsrc::slice(body, cursor, width)?;
-        let component_length = if width == 1 {
-            usize::from(size[0])
-        } else {
-            usize::from(u16::from_be_bytes([size[0], size[1]]))
-        };
-        cursor += width;
-        components.push(rsrc::slice(body, cursor, component_length)?.to_vec());
-        cursor += component_length;
-    }
-    if count.is_some_and(|count| count != components.len())
-        || (kind == PathKind::NotAPath && !components.is_empty())
-        || (length == 0 && (kind != PathKind::Absolute || !components.is_empty()))
-    {
-        return Err(invalid("inconsistent flattened path components"));
-    }
     Ok(PathValue {
         object: None,
         label,
         constant,
         kind,
-        components,
+        components: path.components,
     })
 }
 

@@ -225,6 +225,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "lv-file-format"
+version = "0.1.0"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -420,6 +424,7 @@ version = "0.4.0"
 dependencies = [
  "clap",
  "flate2",
+ "lv-file-format",
  "roxmltree",
  "serde",
  "serde_json",

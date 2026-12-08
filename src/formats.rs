@@ -105,15 +105,10 @@ impl Version {
 
     /// Decodes the major and minor BCD digits of a LabVIEW version word.
     fn from_word(word: u32) -> io::Result<Self> {
-        let tens = ((word >> 28) & 0xf) as u8;
-        let ones = ((word >> 24) & 0xf) as u8;
-        let minor = ((word >> 20) & 0xf) as u8;
-        if tens > 9 || ones > 9 || minor > 9 {
-            return Err(invalid("invalid LabVIEW version digits"));
-        }
+        let version = lv_file_format::Version::from_word(word).map_err(io::Error::from)?;
         Ok(Self {
-            major: tens * 10 + ones,
-            minor,
+            major: version.major,
+            minor: version.minor,
         })
     }
 }

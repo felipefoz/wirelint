@@ -659,39 +659,28 @@ fn read_vilb_path(payload: &[u8]) -> io::Result<Option<PathBuf>> {
 
 /// Decodes a bounded PTH0 record without interpreting absolute/token paths.
 pub(super) fn read_pth0(payload: &[u8], offset: usize) -> io::Result<(u16, Vec<String>)> {
-    if slice(payload, offset, 4)? != b"PTH0" {
+    let remainder = payload
+        .get(offset..)
+        .ok_or_else(|| invalid("expected PTH0 path record"))?;
+    let (path, _) = lv_file_format::Pth::parse_prefix(remainder).map_err(io::Error::from)?;
+    if path.encoding != lv_file_format::PathEncoding::Pth0 {
         return Err(invalid("expected PTH0 path record"));
     }
-    let length = number(payload, offset + 4)?;
-    if length < 4 {
-        return Err(invalid("invalid PTH0 path length"));
-    }
-    let record_end = offset
-        .checked_add(8)
-        .and_then(|start| start.checked_add(length))
-        .ok_or_else(|| invalid("PTH0 path range overflow"))?;
-    slice(payload, offset, record_end - offset)?;
-    let header = slice(payload, offset + 8, 4)?;
-    let path_type = u16::from_be_bytes([header[0], header[1]]);
-    let component_count = u16::from_be_bytes([header[2], header[3]]) as usize;
-    if component_count > 128 {
-        return Err(invalid("too many PTH0 path components"));
-    }
-    let mut cursor = offset + 12;
-    let mut components = Vec::with_capacity(component_count);
-    for _ in 0..component_count {
-        let component_length = slice(payload, cursor, 1)?[0] as usize;
-        cursor += 1;
-        let component = slice(payload, cursor, component_length)?;
-        cursor += component_length;
-        let text = std::str::from_utf8(component)
-            .map(str::to_owned)
-            .unwrap_or_else(|_| component.iter().map(|byte| char::from(*byte)).collect());
-        components.push(text);
-    }
-    if cursor != record_end {
-        return Err(invalid("inconsistent PTH0 path length"));
-    }
+    let path_type = match path.kind {
+        lv_file_format::PathKind::Absolute => 0,
+        lv_file_format::PathKind::Relative => 1,
+        lv_file_format::PathKind::NotAPath => 2,
+        lv_file_format::PathKind::Unc => 3,
+    };
+    let components = path
+        .components
+        .into_iter()
+        .map(|component| {
+            std::str::from_utf8(&component)
+                .map(str::to_owned)
+                .unwrap_or_else(|_| component.iter().map(|byte| char::from(*byte)).collect())
+        })
+        .collect();
     Ok((path_type, components))
 }
 

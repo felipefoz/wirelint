@@ -1,0 +1,11 @@
+[package]
+name = "lv-file-format"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Shared LabVIEW file-format primitives"
+
+[lib]
+name = "lv_file_format"
+path = "src/lib.rs"
