@@ -7,6 +7,7 @@ use std::process::ExitCode;
 mod analysis;
 mod cli;
 mod config;
+mod dataflow;
 mod formats;
 mod reports;
 mod rules;

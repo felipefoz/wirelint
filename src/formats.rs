@@ -1,7 +1,6 @@
 //! Shared facts and dispatch for native VI/RSRC and XML LabVIEW formats.
 
 mod call_links;
-pub(crate) mod dataflow;
 mod heap;
 mod path_values;
 mod rsrc;
@@ -12,7 +11,8 @@ pub(crate) use call_links::CallLink;
 pub use heap::DiagramStringConstant;
 pub(crate) use heap::graph::DiagramGraph;
 #[cfg(test)]
-pub(crate) use heap::graph::{GraphIssue, GraphObject};
+pub(crate) use heap::graph::GraphIssue;
+pub(crate) use heap::graph::GraphObject;
 pub use heap::suppression::{Directive, ObjectId, SourceHeap};
 pub use path_values::{PathKind, PathValue};
 pub use typed_data::DefaultStringValue;
@@ -171,7 +171,10 @@ pub fn read_path_values(path: &Path, bytes: &[u8]) -> io::Result<Option<Vec<Path
 /// Reads a length-prefixed flattened string and advances past it on success.
 ///
 /// Truncated or out-of-range data returns `InvalidData` without moving the cursor.
-fn read_flattened_string<'a>(bytes: &'a [u8], cursor: &mut usize) -> io::Result<&'a [u8]> {
+pub(crate) fn read_flattened_string<'a>(
+    bytes: &'a [u8],
+    cursor: &mut usize,
+) -> io::Result<&'a [u8]> {
     let length = rsrc::number(bytes, *cursor)?;
     let start = cursor
         .checked_add(4)

@@ -1,10 +1,10 @@
 //! Review warning for control-influenced command input to NI System Exec.vi.
 //!
-//! Connectivity and supported local transfers are resolved by the format layer.
+//! Connectivity and supported local transfers are traced from saved diagram topology.
 //! Findings make no claim about attacker access, shell use or exploitability.
 
 use crate::config::RuleConfig;
-use crate::formats::dataflow::{Influence, Trace};
+use crate::dataflow::{Influence, Trace};
 use crate::formats::{CallEvidence, CallLink, DiagramGraph, FileFacts};
 use crate::rules::{Rule, Severity};
 
@@ -111,7 +111,7 @@ pub(crate) fn analyze_links(links: &[CallLink], graph: Option<&DiagramGraph>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formats::dataflow::{CONCAT, FP_TERM, IUSE, TERM, WIRED_INPUT};
+    use crate::dataflow::{CONCAT, FP_TERM, IUSE, TERM, WIRED_INPUT};
     use crate::formats::{GraphIssue, GraphObject};
     use std::path::Path;
 

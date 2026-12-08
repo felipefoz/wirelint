@@ -1,6 +1,6 @@
 //! Reusable local dataflow tracing over saved block-diagram call inputs.
 
-use super::heap::graph::{DiagramGraph, GraphObject};
+use crate::formats::{DiagramGraph, GraphObject};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const TERM: i32 = 21;
@@ -98,7 +98,7 @@ impl<'a> Trace<'a> {
                     return Err("truncated string constant");
                 }
                 let mut cursor = 0;
-                let string = super::read_flattened_string(value, &mut cursor)
+                let string = crate::formats::read_flattened_string(value, &mut cursor)
                     .map_err(|_| "invalid string constant length")?;
                 if cursor != value.len() {
                     return Err("invalid string constant length");

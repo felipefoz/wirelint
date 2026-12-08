@@ -1,7 +1,7 @@
 //! Review findings for HTTP destination and TLS verification evidence.
 
 use crate::config::RuleConfig;
-use crate::formats::dataflow::{Influence, Scalar, Trace};
+use crate::dataflow::{Influence, Scalar, Trace};
 use crate::formats::{CallEvidence, CallLink, DiagramGraph, FileFacts};
 use crate::rules::{Rule, Severity};
 use std::collections::BTreeMap;

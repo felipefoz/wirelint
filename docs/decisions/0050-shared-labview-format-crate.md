@@ -312,9 +312,9 @@ let out = rsrc.write();                       // untouched sections reproduced e
   version-b heap walker, extractors, and structural `DiagramGraph`, and link
   sections (`LinkSection`, `LinkBlock`, strict `IUVI`/`VILB` decoding, opt-in
   tolerant boundary scanning, and lossless writing) with typed accessors on
-  `Rsrc`. WireLint keeps `FileFacts` assembly (`FactOptions`), `dataflow.rs`,
-  and `#wirelint-ignore` suppression directives. CI now runs tests and Clippy
-  with `--workspace`.
+  `Rsrc`. WireLint keeps `FileFacts` assembly (`FactOptions`), dataflow
+  analysis, and `#wirelint-ignore` suppression directives. CI now runs tests
+  and Clippy with `--workspace`.
 
 ### Environment
 - Reference repositories are in `.reference-repos/` (untracked), at the
