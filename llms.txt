@@ -7,16 +7,15 @@
 **License:** MIT
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
-- sha2 (0.10)
-- serde (1) [features: derive]
-- roxmltree (0.21)
-- serde_json (1)
 - lv-file-format
+- flate2 (1)
+- serde_json (1)
+- serde (1) [features: derive]
 - clap (4.6.7) [features: derive]
 - serde_yaml_ng (0.10)
-- flate2 (1)
+- sha2 (0.10)
 
-Generated: 2026-12-08 16:24:22 UTC<br>
+Generated: 2026-12-08 16:49:30 UTC<br>
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Core Documentation
@@ -308,7 +307,6 @@ eula = false
 clap = { version = "4.6.7", features = ["derive"] }
 flate2 = "1"
 lv-file-format = { path = "lv-file-format" }
-roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml_ng = "0.10"

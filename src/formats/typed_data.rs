@@ -95,26 +95,7 @@ pub(super) fn read_default_strings(
 ///
 /// LabVIEW omits the shift when the count is zero. Any other layout,
 /// including LabVIEW 7.1 and older, is an `InvalidData` error.
-pub(super) fn read_dthp(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    (count_minus_one, section_offset): (usize, usize),
-) -> io::Result<(usize, usize)> {
-    if count_minus_one != 0 || section_offset < table_size {
-        return Err(invalid("unsupported DTHP section table"));
-    }
-    let section = rsrc::slice(table, section_offset, 20)?;
-    if rsrc::number(section, 0)? != 0 {
-        return Err(invalid("unsupported DTHP section index"));
-    }
-    let record_offset = rsrc::number(section, 12)?;
-    let record = rsrc::slice(
-        data,
-        record_offset,
-        data.len().saturating_sub(record_offset),
-    )?;
-    let payload = rsrc::slice(record, 4, rsrc::number(record, 0)?)?;
+pub(super) fn read_dthp(payload: &[u8]) -> io::Result<(usize, usize)> {
     let mut cursor = 0;
     let count = vctp::read_variable(payload, &mut cursor)?;
     let index_shift = if count == 0 {
@@ -582,17 +563,10 @@ mod tests {
 
     #[test]
     fn reads_dthp_slices_and_rejects_unexpected_layouts() {
-        fn dthp(payload: &[u8]) -> io::Result<(usize, usize)> {
-            let mut data = (payload.len() as u32).to_be_bytes().to_vec();
-            data.extend_from_slice(payload);
-            let mut table = vec![0; 60];
-            table[52..56].copy_from_slice(&0u32.to_be_bytes());
-            read_dthp(&table, 40, &data, (0, 40))
-        }
-        assert_eq!(dthp(&[0, 11, 0, 3]).unwrap(), (11, 3));
-        assert_eq!(dthp(&[0, 0]).unwrap(), (0, 0));
-        assert!(dthp(&[0, 11]).is_err());
-        assert!(dthp(&[0, 1, 0, 3, 0]).is_err());
+        assert_eq!(read_dthp(&[0, 11, 0, 3]).unwrap(), (11, 3));
+        assert_eq!(read_dthp(&[0, 0]).unwrap(), (0, 0));
+        assert!(read_dthp(&[0, 11]).is_err());
+        assert!(read_dthp(&[0, 1, 0, 3, 0]).is_err());
     }
 
     #[test]

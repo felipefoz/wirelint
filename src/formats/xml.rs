@@ -1,6 +1,7 @@
 //! Extracts shared analysis facts from LabVIEW project, library, and class XML.
 
 use super::{FileFacts, Version, directive_rule, invalid};
+use lv_file_format::{XmlDocument, XmlKind};
 use std::io;
 
 /// Reads the document owner's properties without inspecting nested items.
@@ -30,118 +31,54 @@ pub(super) fn read_facts_with_members(
     read_description: bool,
     read_library_members: bool,
 ) -> io::Result<(FileFacts, Vec<Vec<u8>>)> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|error| invalid(format!("XML must be UTF-8: {error}")))?;
-    let document = roxmltree::Document::parse(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| invalid(format!("invalid XML: {error}")))?;
-    let root = document.root_element();
-    if !root.has_tag_name(expected_root) {
-        return Err(invalid(format!("expected XML root {expected_root}")));
-    }
-
-    let mut value = None;
-    for property in root.children().filter(|node| {
-        node.has_tag_name("Property") && node.attribute("Name") == Some("NI.LV.All.SourceOnly")
-    }) {
-        if value.is_some() {
-            return Err(invalid("duplicate NI.LV.All.SourceOnly property"));
-        }
-        if property.attribute("Type") != Some("Bool")
-            || property.children().any(|node| node.is_element())
-        {
-            return Err(invalid("NI.LV.All.SourceOnly must be a Bool property"));
-        }
-        let text: String = property
-            .children()
-            .filter_map(|node| node.text().filter(|_| node.is_text()))
-            .collect();
-        value = Some(match text.trim() {
-            "true" => true,
-            "false" => false,
-            _ => return Err(invalid("NI.LV.All.SourceOnly must be true or false")),
-        });
-    }
+    let kind = match expected_root {
+        "Project" => XmlKind::Project,
+        "Library" => XmlKind::Library,
+        "LVClass" => XmlKind::Class,
+        _ => return Err(invalid(format!("expected XML root {expected_root}"))),
+    };
+    let document = XmlDocument::parse(bytes, kind).map_err(io::Error::from)?;
+    let separate_compiled_code = document
+        .source_only()
+        .map_err(io::Error::from)?
+        .unwrap_or(false);
     let saved_version = if read_version {
-        let stamp = root
-            .attribute("LVVersion")
-            .ok_or_else(|| invalid("missing root LVVersion attribute"))?;
-        if !(7..=8).contains(&stamp.len()) || !stamp.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(invalid("invalid root LVVersion attribute"));
-        }
-        let word = u32::from_str_radix(stamp, 16)
-            .map_err(|_| invalid("invalid root LVVersion attribute"))?;
-        Some(Version::from_word(word)?)
+        let version = document.version().map_err(io::Error::from)?;
+        Some(Version {
+            major: version.major,
+            minor: version.minor,
+        })
     } else {
         None
     };
+
     let mut directives = Vec::new();
-    let description_present = {
-        let property_name = if expected_root == "Project" {
-            "NI.Project.Description"
-        } else {
-            "NI.Lib.Description"
-        };
-        let mut value = None;
-        for property in root.children().filter(|node| {
-            node.has_tag_name("Property") && node.attribute("Name") == Some(property_name)
-        }) {
-            if value.is_some() {
-                return Err(invalid(format!("duplicate {property_name} property")));
+    let description_present = if let Some(text) = document.description().map_err(io::Error::from)? {
+        let mut has_prose = false;
+        for line in text.lines().map(str::trim) {
+            if directive_rule(line.as_bytes()).is_some() {
+                directives.push(line.as_bytes().to_vec());
+            } else if !line.is_empty() {
+                has_prose = true;
             }
-            if property.attribute("Type") != Some("Str")
-                || property.children().any(|node| node.is_element())
-            {
-                return Err(invalid(format!("{property_name} must be a Str property")));
-            }
-            let text: String = property
-                .children()
-                .filter_map(|node| node.text().filter(|_| node.is_text()))
-                .collect();
-            let mut has_prose = false;
-            for line in text.lines().map(str::trim) {
-                if directive_rule(line.as_bytes()).is_some() {
-                    directives.push(line.as_bytes().to_vec());
-                } else if !line.is_empty() {
-                    has_prose = true;
-                }
-            }
-            value = Some(has_prose);
         }
-        value.unwrap_or(false)
+        has_prose
+    } else {
+        false
     };
     let has_description = read_description.then_some(description_present);
-    let library_members = if read_library_members && expected_root == "Library" {
-        let mut members = Vec::new();
-        for item in root
-            .descendants()
-            .filter(|node| node.has_tag_name("Item") && node.attribute("Type") == Some("VI"))
-        {
-            let Some(url) = item.attribute("URL") else {
-                continue;
-            };
-            if url.trim().is_empty() {
-                return Err(invalid("library VI item has an empty URL"));
-            }
-            members.push(url.to_owned());
-        }
-        Some(members)
+
+    let library_members = if read_library_members && kind == XmlKind::Library {
+        Some(document.vi_member_urls().map_err(io::Error::from)?)
     } else {
         None
     };
-    let has_mutation_history = (expected_root == "LVClass").then(|| {
-        root.children().any(|node| {
-            node.has_tag_name("Property")
-                && node.attribute("Name") == Some("NI.LVClass.Geneology")
-                && node.attribute("Type") == Some("Xml")
-                && node.children().any(|child| {
-                    child.is_element() || child.text().is_some_and(|text| !text.trim().is_empty())
-                })
-        })
-    });
+    let has_mutation_history = (kind == XmlKind::Class).then(|| document.has_mutation_history());
+
     Ok((
         FileFacts {
             call_inputs: Default::default(),
-            separate_compiled_code: value.unwrap_or(false),
+            separate_compiled_code,
             has_description,
             saved_version,
             debugging_enabled: None,

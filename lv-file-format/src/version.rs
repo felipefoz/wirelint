@@ -26,7 +26,7 @@ impl Version {
             .into_iter()
             .any(|digit| digit > 9)
         {
-            return Err(Error::Malformed("invalid LabVIEW version digits"));
+            return Err(Error::malformed("invalid LabVIEW version digits"));
         }
 
         Ok(Self {
@@ -74,7 +74,7 @@ mod tests {
     fn rejects_non_bcd_version_digits() {
         assert_eq!(
             Version::from_word(0x2a00_8000),
-            Err(Error::Malformed("invalid LabVIEW version digits"))
+            Err(Error::malformed("invalid LabVIEW version digits"))
         );
     }
 }

@@ -9,3 +9,7 @@ description = "Shared LabVIEW file-format primitives"
 [lib]
 name = "lv_file_format"
 path = "src/lib.rs"
+
+[dependencies]
+flate2 = "1"
+roxmltree = "0.21"

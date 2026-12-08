@@ -4,54 +4,20 @@
 //! payload, flat Type Descriptor boundaries, and variable-size indices.
 
 use super::{invalid, rsrc};
-use flate2::bufread::ZlibDecoder;
-use std::io::{self, Read};
+use lv_file_format::{Coding, SectionRef};
+use std::io;
 
-/// Upper bound on the decompressed VCTP pool.
-const MAX_VCTP_SIZE: usize = 64 * 1024 * 1024;
 pub(super) const MAX_VCTP_ENTRIES: usize = 1_000_000;
 
-/// Reads the sole VCTP section and decompresses its length-prefixed zlib payload.
+/// Decompresses the sole VCTP section's length-prefixed zlib payload.
 ///
-/// Unsupported section tables, malformed ranges or compression, and payloads
-/// above the configured size limit return `InvalidData`.
-pub(super) fn read_vctp(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    (count_minus_one, section_offset): (usize, usize),
-) -> io::Result<Vec<u8>> {
-    if count_minus_one != 0 || section_offset < table_size {
-        return Err(invalid("unsupported VCTP section table"));
-    }
-    let section = rsrc::slice(table, section_offset, 20)?;
-    if rsrc::number(section, 0)? != 0 {
-        return Err(invalid("unsupported VCTP section index"));
-    }
-    let offset = rsrc::number(section, 12)?;
-    let record = rsrc::slice(data, offset, data.len().saturating_sub(offset))?;
-    let payload = rsrc::slice(record, 4, rsrc::number(record, 0)?)?;
-    if payload.len() < 4 {
-        return Err(invalid("truncated VCTP payload"));
-    }
-    let expected = rsrc::number(payload, 0)?;
-    if expected > MAX_VCTP_SIZE {
-        return Err(invalid(
-            "VCTP consolidated type pool exceeds the size limit",
-        ));
-    }
-    let compressed = &payload[4..];
-    let mut decoder = ZlibDecoder::new(compressed);
-    let mut decoded = Vec::new();
-    decoder
-        .by_ref()
-        .take((MAX_VCTP_SIZE + 1) as u64)
-        .read_to_end(&mut decoded)
-        .map_err(|error| invalid(format!("invalid compressed VCTP data: {error}")))?;
-    if decoded.len() != expected || decoder.total_in() as usize != compressed.len() {
-        return Err(invalid("inconsistent compressed VCTP length"));
-    }
-    Ok(decoded)
+/// Malformed compression or payloads above the configured size limit return
+/// `InvalidData`.
+pub(super) fn read_vctp(section: SectionRef<'_>) -> io::Result<Vec<u8>> {
+    section
+        .decode(Coding::Zlib)
+        .map(|bytes| bytes.into_owned())
+        .map_err(io::Error::from)
 }
 
 /// Reads VCTP's flat Type Descriptor boundaries and top-level index list.

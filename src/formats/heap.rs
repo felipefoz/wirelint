@@ -8,10 +8,9 @@ pub(super) mod graph;
 pub(crate) mod suppression;
 
 use super::{invalid, rsrc};
-use flate2::bufread::ZlibDecoder;
-use std::io::{self, Read};
+use lv_file_format::{Coding, SectionRef};
+use std::io;
 
-const MAX_HEAP_SIZE: usize = 64 * 1024 * 1024;
 const ARRAY_ELEMENT: i32 = -6;
 const CLASS: i32 = -2;
 const UID: i32 = -3;
@@ -62,21 +61,10 @@ pub(super) struct DiagramHeapFacts {
 
 /// Reads the sole compressed BDHb section, rejecting malformed or oversized heaps.
 pub(super) fn read_bdhb(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    count_minus_one: usize,
-    section_offset: usize,
+    section: SectionRef<'_>,
     read_constants: bool,
 ) -> io::Result<DiagramHeapFacts> {
-    let heap = read_heap(
-        "BDHb",
-        table,
-        table_size,
-        data,
-        count_minus_one,
-        section_offset,
-    )?;
+    let heap = read_heap("BDHb", section)?;
     let (bookmarks, styles) =
         parse_heap(&heap).map_err(|error| invalid(format!("BDHb heap: {error}")))?;
     let constants = if read_constants {
@@ -117,60 +105,17 @@ pub(super) struct ControlDefault {
 /// LabVIEW omits `DefaultData` for an empty or zero default, so a control
 /// without the field is not reported. Malformed or ambiguous label parts
 /// produce an `InvalidData` error.
-pub(super) fn read_fphb(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    count_minus_one: usize,
-    section_offset: usize,
-) -> io::Result<Vec<ControlDefault>> {
-    let heap = read_heap(
-        "FPHb",
-        table,
-        table_size,
-        data,
-        count_minus_one,
-        section_offset,
-    )?;
+pub(super) fn read_fphb(section: SectionRef<'_>) -> io::Result<Vec<ControlDefault>> {
+    let heap = read_heap("FPHb", section)?;
     parse_front_panel(&heap).map_err(|error| invalid(format!("FPHb heap: {error}")))
 }
 
 /// Decompresses one version-b heap section and strips its length prefix.
-pub(super) fn read_heap(
-    name: &str,
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    count_minus_one: usize,
-    section_offset: usize,
-) -> io::Result<Vec<u8>> {
-    if count_minus_one != 0 || section_offset < table_size {
-        return Err(invalid(format!("unsupported {name} section table")));
-    }
-    let section = rsrc::slice(table, section_offset, 20)?;
-    if rsrc::number(section, 0)? != 0 {
-        return Err(invalid(format!("unsupported {name} section index")));
-    }
-    let offset = rsrc::number(section, 12)?;
-    let record = rsrc::slice(data, offset, data.len().saturating_sub(offset))?;
-    let payload = rsrc::slice(record, 4, rsrc::number(record, 0)?)?;
-    let expected = rsrc::number(payload, 0)?;
-    if expected > MAX_HEAP_SIZE {
-        return Err(invalid(format!("{name} heap exceeds the size limit")));
-    }
-    let compressed = &payload[4..];
-    let mut decoder = ZlibDecoder::new(compressed);
-    let mut decoded = Vec::new();
-    decoder
-        .by_ref()
-        .take((MAX_HEAP_SIZE + 1) as u64)
-        .read_to_end(&mut decoded)
-        .map_err(|error| invalid(format!("invalid compressed {name} heap: {error}")))?;
-    if decoded.len() != expected || decoder.total_in() as usize != compressed.len() {
-        return Err(invalid(format!(
-            "inconsistent compressed {name} heap length"
-        )));
-    }
+pub(super) fn read_heap(name: &str, section: SectionRef<'_>) -> io::Result<Vec<u8>> {
+    let mut decoded = section
+        .decode(Coding::Zlib)
+        .map(|bytes| bytes.into_owned())
+        .map_err(|error| invalid(format!("{name} heap: {error}")))?;
     let length = rsrc::number(&decoded, 0)?;
     if length != decoded.len() - 4 {
         return Err(invalid(format!("inconsistent {name} heap length")));
@@ -180,21 +125,8 @@ pub(super) fn read_heap(
 }
 
 /// Reads only graph topology, without running string/default-value extraction.
-pub(super) fn read_graph(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    count_minus_one: usize,
-    section_offset: usize,
-) -> io::Result<graph::DiagramGraph> {
-    let heap = read_heap(
-        "BDHb",
-        table,
-        table_size,
-        data,
-        count_minus_one,
-        section_offset,
-    )?;
+pub(super) fn read_graph(section: SectionRef<'_>) -> io::Result<graph::DiagramGraph> {
+    let heap = read_heap("BDHb", section)?;
     graph::parse(&heap).map_err(|error| invalid(format!("BDHb graph: {error}")))
 }
 
@@ -455,22 +387,11 @@ fn parse_diagram_strings(bytes: &[u8]) -> io::Result<Vec<DiagramStringConstant>>
 
 /// Extracts scalar path constants or front-panel defaults from a source heap.
 pub(super) fn read_paths(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    count_minus_one: usize,
-    section_offset: usize,
+    section: SectionRef<'_>,
     diagram: bool,
 ) -> io::Result<Vec<super::PathValue>> {
     let name = if diagram { "BDHb" } else { "FPHb" };
-    let heap = read_heap(
-        name,
-        table,
-        table_size,
-        data,
-        count_minus_one,
-        section_offset,
-    )?;
+    let heap = read_heap(name, section)?;
     parse_paths(&heap, diagram).map_err(|error| invalid(format!("{name} path usage: {error}")))
 }
 

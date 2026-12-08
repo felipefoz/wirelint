@@ -303,10 +303,13 @@ let out = rsrc.write();                       // untouched sections reproduced e
   strictness, losslessness, source policy, and inclusion of XML format readers
   are decided. Whether lvpm adopts the crate before or after publication is
   open.
-- The initial workspace crate now contains bounded byte primitives, the
-  five-component version decoder, and PTH0/PTH1/PTH2 parsing and writing.
-  WireLint uses the shared version and path decoders, collapsing its previous
-  PTH0 implementations. XML parsing and the RSRC container have not yet moved.
+- The workspace crate now contains bounded byte primitives, typed errors, the
+  five-component version decoder, PTH0/PTH1/PTH2 parsing and writing, the
+  `roxmltree`-backed LabVIEW XML document reader (`XmlDocument`, `XmlKind`),
+  and the borrowed/owned RSRC format-3 container (`Rsrc`, `OwnedRsrc`,
+  `RsrcBuilder`, zlib section coding, and lossless round-trip writing).
+  WireLint uses these shared parsers for XML, version words, paths, and RSRC
+  container walking.
 
 ### Environment
 - Reference repositories are in `.reference-repos/` (untracked), at the
@@ -315,19 +318,15 @@ let out = rsrc.write();                       // untouched sections reproduced e
 - Reference code and fixtures are research aids, never dependencies.
 
 ### Next steps
-1. Move the XML format reader into the crate and preserve WireLint's current
-   `roxmltree` behavior; keep `FileFacts` and directive policy in WireLint.
-2. Add the container with write support and round-trip tests, then migrate
-   WireLint onto it and move the container fixture builders.
-3. Move the block decoders out of `rsrc.rs`; keep `FileFacts` in WireLint
-   composing the crate's APIs and replace the eight flags with an options
-   struct.
-4. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
+1. Move the block decoders (`LVSR`, `BDPW`, `STRG`, `VCTP`, `CONP`, `DTHP`)
+   out of WireLint; keep `FileFacts` in WireLint composing the crate's APIs
+   and replace the eight positional flags with an options struct.
+2. Move the heap and diagram graph; leave `dataflow.rs` and the suppression
    directives in WireLint.
-5. Add the link sections with write support and per-kind decoders.
-6. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
+3. Add the link sections with write support and per-kind decoders.
+4. Validate the API by swapping lvpm's `Rsrc`, `Pth` and `LinkSection` for the
    crate on a branch and running its `linkfix` tests.
-7. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
+5. Update `dist-workspace.toml`, CI, packaging and `cargo llms-txt`, and
    consolidate the notices.
 
 ### Open items to confirm before relying on them

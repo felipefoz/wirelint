@@ -29,11 +29,11 @@ impl<'a> Reader<'a> {
         let end = self
             .position
             .checked_add(length)
-            .ok_or(Error::Malformed("record range overflow"))?;
+            .ok_or_else(|| Error::malformed("record range overflow"))?;
         let bytes = self
             .bytes
             .get(self.position..end)
-            .ok_or(Error::Malformed("truncated record"))?;
+            .ok_or_else(|| Error::malformed("truncated record"))?;
         self.position = end;
         Ok(bytes)
     }
@@ -60,9 +60,9 @@ impl<'a> Reader<'a> {
     /// Reads a u32 count after checking it against the caller's allocation limit.
     pub fn count(&mut self, maximum: usize) -> Result<usize> {
         let count = usize::try_from(self.u32()?)
-            .map_err(|_| Error::Limit("record count exceeds platform limit"))?;
+            .map_err(|_| Error::limit("record count exceeds platform limit"))?;
         if count > maximum {
-            return Err(Error::Limit("record count exceeds configured limit"));
+            return Err(Error::limit("record count exceeds configured limit"));
         }
         Ok(count)
     }
@@ -82,7 +82,7 @@ impl<'a> Reader<'a> {
     /// Advances to the next alignment boundary relative to this record.
     pub fn align(&mut self, alignment: usize) -> Result<()> {
         if alignment == 0 {
-            return Err(Error::Malformed("invalid record alignment"));
+            return Err(Error::malformed("invalid record alignment"));
         }
         let padding = (alignment - self.position % alignment) % alignment;
         self.take(padding).map(|_| ())
@@ -124,7 +124,7 @@ impl Writer {
     /// Writes a one-byte-length Pascal string.
     pub fn pascal_u8(&mut self, value: &[u8]) -> Result<()> {
         let length = u8::try_from(value.len())
-            .map_err(|_| Error::Limit("Pascal string exceeds one-byte length"))?;
+            .map_err(|_| Error::limit("Pascal string exceeds one-byte length"))?;
         self.u8(length);
         self.bytes(value);
         Ok(())
@@ -133,7 +133,7 @@ impl Writer {
     /// Writes a two-byte-length Pascal string.
     pub fn pascal_u16(&mut self, value: &[u8]) -> Result<()> {
         let length = u16::try_from(value.len())
-            .map_err(|_| Error::Limit("Pascal string exceeds two-byte length"))?;
+            .map_err(|_| Error::limit("Pascal string exceeds two-byte length"))?;
         self.u16(length);
         self.bytes(value);
         Ok(())
@@ -142,7 +142,7 @@ impl Writer {
     /// Pads the record with zero bytes to the next alignment boundary.
     pub fn align(&mut self, alignment: usize) -> Result<()> {
         if alignment == 0 {
-            return Err(Error::Malformed("invalid record alignment"));
+            return Err(Error::malformed("invalid record alignment"));
         }
         let padding = (alignment - self.bytes.len() % alignment) % alignment;
         self.bytes.resize(self.bytes.len() + padding, 0);
@@ -179,7 +179,7 @@ mod tests {
     fn rejects_counts_and_pascal_strings_above_their_limits() {
         assert_eq!(
             Reader::new(&0x0000_0002_u32.to_be_bytes()).count(1),
-            Err(Error::Limit("record count exceeds configured limit"))
+            Err(Error::limit("record count exceeds configured limit"))
         );
         assert!(Writer::new().pascal_u8(&[0; 256]).is_err());
         assert!(Writer::new().pascal_u16(&[0; 65_536]).is_err());

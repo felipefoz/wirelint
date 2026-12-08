@@ -36,7 +36,7 @@ impl Pth {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let (path, consumed) = Self::parse_prefix(bytes)?;
         if consumed != bytes.len() {
-            return Err(Error::Malformed("invalid flattened path length"));
+            return Err(Error::malformed("invalid flattened path length"));
         }
         Ok(path)
     }
@@ -49,14 +49,14 @@ impl Pth {
             b"PTH0" => PathEncoding::Pth0,
             b"PTH1" => PathEncoding::Pth1,
             b"PTH2" => PathEncoding::Pth2,
-            _ => return Err(Error::Unsupported("unknown flattened path format")),
+            _ => return Err(Error::unsupported("unknown flattened path format")),
         };
         let length = usize::try_from(record.u32()?)
-            .map_err(|_| Error::Limit("flattened path length exceeds platform limit"))?;
+            .map_err(|_| Error::limit("flattened path length exceeds platform limit"))?;
         let zero_length = encoding == PathEncoding::Pth0 && length == 0;
         let body_length = if zero_length { 4 } else { length };
         if body_length < 4 {
-            return Err(Error::Malformed("invalid flattened path length"));
+            return Err(Error::malformed("invalid flattened path length"));
         }
         let mut body = Reader::new(record.take(body_length)?);
         let (kind, component_count) = match encoding {
@@ -64,7 +64,7 @@ impl Pth {
                 let kind = decode_pth0_kind(body.u16()?)?;
                 let count = usize::from(body.u16()?);
                 if count > MAX_COMPONENTS {
-                    return Err(Error::Limit("too many path components"));
+                    return Err(Error::limit("too many path components"));
                 }
                 (kind, Some(count))
             }
@@ -77,7 +77,7 @@ impl Pth {
         let mut components = Vec::with_capacity(component_count.unwrap_or(0));
         while body.remaining() > 0 {
             if components.len() == MAX_COMPONENTS {
-                return Err(Error::Limit("too many path components"));
+                return Err(Error::limit("too many path components"));
             }
             components.push(
                 if encoding == PathEncoding::Pth0 {
@@ -93,7 +93,7 @@ impl Pth {
             || (kind == PathKind::NotAPath && !components.is_empty())
             || (zero_length && (kind != PathKind::Absolute || !components.is_empty()))
         {
-            return Err(Error::Malformed("inconsistent flattened path components"));
+            return Err(Error::malformed("inconsistent flattened path components"));
         }
         Ok((
             Self {
@@ -109,17 +109,17 @@ impl Pth {
     /// Encodes the path using its original format and component bytes.
     pub fn write(&self) -> Result<Vec<u8>> {
         if self.components.len() > MAX_COMPONENTS {
-            return Err(Error::Limit("too many path components"));
+            return Err(Error::limit("too many path components"));
         }
         if self.kind == PathKind::NotAPath && !self.components.is_empty() {
-            return Err(Error::Malformed("inconsistent flattened path components"));
+            return Err(Error::malformed("inconsistent flattened path components"));
         }
         let mut body_writer = Writer::new();
         match self.encoding {
             PathEncoding::Pth0 => {
                 body_writer.u16(encode_pth0_kind(self.kind));
                 let count = u16::try_from(self.components.len())
-                    .map_err(|_| Error::Limit("too many PTH0 path components"))?;
+                    .map_err(|_| Error::limit("too many PTH0 path components"))?;
                 body_writer.u16(count);
                 for component in &self.components {
                     body_writer.pascal_u8(component)?;
@@ -138,14 +138,14 @@ impl Pth {
                 || self.kind != PathKind::Absolute
                 || !self.components.is_empty()
             {
-                return Err(Error::Malformed("invalid zero-length PTH0 path"));
+                return Err(Error::malformed("invalid zero-length PTH0 path"));
             }
             body.clear();
             body.extend_from_slice(&[0; 4]);
         }
         let body_length = if self.zero_length { 0 } else { body.len() };
         let length =
-            u32::try_from(body_length).map_err(|_| Error::Limit("flattened path is too long"))?;
+            u32::try_from(body_length).map_err(|_| Error::limit("flattened path is too long"))?;
         let mut writer = Writer::new();
         writer.bytes(match self.encoding {
             PathEncoding::Pth0 => b"PTH0",
@@ -164,7 +164,7 @@ fn decode_pth0_kind(value: u16) -> Result<PathKind> {
         1 => Ok(PathKind::Relative),
         2 => Ok(PathKind::NotAPath),
         3 => Ok(PathKind::Unc),
-        _ => Err(Error::Unsupported("unknown PTH0 path kind")),
+        _ => Err(Error::unsupported("unknown PTH0 path kind")),
     }
 }
 
@@ -174,7 +174,7 @@ fn decode_path_kind(value: &[u8]) -> Result<PathKind> {
         b"rel " => Ok(PathKind::Relative),
         b"!pth" => Ok(PathKind::NotAPath),
         b"unc " => Ok(PathKind::Unc),
-        _ => Err(Error::Unsupported("unknown path kind")),
+        _ => Err(Error::unsupported("unknown path kind")),
     }
 }
 
@@ -222,7 +222,7 @@ mod tests {
         let oversized_count = b"PTH0\0\0\0\x04\0\x00\x00\x81";
         assert_eq!(
             Pth::parse(oversized_count),
-            Err(Error::Limit("too many path components"))
+            Err(Error::limit("too many path components"))
         );
     }
 }

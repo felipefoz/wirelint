@@ -4,6 +4,7 @@
 //! THIRD_PARTY_NOTICES.md. No compiled-code blocks are interpreted or executed.
 
 use super::{FileFacts, Version, invalid};
+use lv_file_format::{BlockRef, Rsrc, SectionRef};
 use std::io;
 use std::path::PathBuf;
 
@@ -60,87 +61,18 @@ pub(super) fn read_facts_with_connector_pane_pattern(
     .map(|(facts, _)| facts)
 }
 
-/// Validated resource-table and data regions shared by the fact and graph readers.
-struct Resources<'a> {
-    is_vi: bool,
-    table: &'a [u8],
-    table_size: usize,
-    data: &'a [u8],
-}
-
-/// Validates the format-3 header chain and bounds the block table and data region.
-fn resources(bytes: &[u8]) -> io::Result<Resources<'_>> {
-    let first_header = slice(bytes, 0, 32)?;
-    let mut header_offset = 0;
-    let header = loop {
-        let header = slice(bytes, header_offset, 32)?;
-        if &header[..6] != b"RSRC\r\n"
-            || &header[6..8] != b"\0\x03"
-            || &header[12..16] != b"LBVW"
-            || !matches!(&header[8..12], b"LVIN" | b"LVCC" | b"sVIN" | b"sVCC")
-        {
-            return Err(invalid("unsupported RSRC signature, version, or file type"));
-        }
-
-        if header[..16] != first_header[..16] || header[20..] != first_header[20..] {
-            return Err(invalid("inconsistent RSRC headers"));
-        }
-        let next = number(header, 16)?;
-        if next == header_offset {
-            break header;
-        }
-        if next < header_offset + 32 {
-            return Err(invalid("invalid RSRC header chain"));
-        }
-        header_offset = next;
-    };
-
-    let info = slice(bytes, header_offset, number(header, 20)?)?;
-    let data_offset = number(header, 24)?;
-    if data_offset < 32 {
-        return Err(invalid("RSRC data overlaps the file header"));
-    }
-    let data = slice(bytes, data_offset, number(header, 28)?)?;
-    if data_offset + data.len() > header_offset {
-        return Err(invalid("RSRC data overlaps resource metadata"));
-    }
-    let list_header = slice(info, 32, 20)?;
-    if number(list_header, 8)? != 32 {
-        return Err(invalid("unsupported RSRC block-info header size"));
-    }
-    let table_offset = number(list_header, 12)?;
-    if table_offset < 52 {
-        return Err(invalid("invalid RSRC block table offset"));
-    }
-    let table = slice(info, table_offset, info.len().saturating_sub(table_offset))?;
-    let count = number(table, 0)?
-        .checked_add(1)
-        .ok_or_else(|| invalid("RSRC block count overflow"))?;
-    let table_size = count
-        .checked_mul(12)
-        .and_then(|size| size.checked_add(4))
-        .ok_or_else(|| invalid("RSRC block table size overflow"))?;
-    slice(table, 0, table_size)?;
-    Ok(Resources {
-        is_vi: matches!(&header[8..12], b"LVIN" | b"sVIN"),
-        table,
-        table_size,
-        data,
-    })
-}
-
 /// Resolves directives in both source heaps after validating resource boundaries.
 pub(super) fn read_directives(bytes: &[u8]) -> io::Result<Vec<super::Directive>> {
-    let resources = resources(bytes)?;
-    if !resources.is_vi {
+    let rsrc = Rsrc::parse(bytes).map_err(io::Error::from)?;
+    if !rsrc.is_vi() {
         return Ok(Vec::new());
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut directives = Vec::new();
     let mut panel = None;
     let mut panel_targets = std::collections::BTreeSet::new();
-    for block in resources.table[4..resources.table_size].as_chunks::<12>().0 {
-        let source = match &block[..4] {
+    for block in rsrc.blocks() {
+        let source = match &block.ident() {
             b"BDHb" => super::SourceHeap::Diagram,
             b"FPHb" => super::SourceHeap::FrontPanel,
             b"BDHP" | b"BDHc" | b"FPHP" | b"FPHc" => {
@@ -152,14 +84,8 @@ pub(super) fn read_directives(bytes: &[u8]) -> io::Result<Vec<super::Directive>>
             return Err(invalid("duplicate source heap for bookmark extraction"));
         }
         let name = source.name();
-        let heap = super::heap::read_heap(
-            name,
-            resources.table,
-            resources.table_size,
-            resources.data,
-            number(block, 4)?,
-            number(block, 8)?,
-        )?;
+        let section = block.single_section().map_err(io::Error::from)?;
+        let heap = super::heap::read_heap(name, section)?;
         let parsed = super::heap::suppression::parse(&heap, source)
             .map_err(|error| invalid(format!("{name} bookmark: {error}")))?;
         if source == super::SourceHeap::Diagram {
@@ -189,15 +115,15 @@ pub(super) fn read_directives(bytes: &[u8]) -> io::Result<Vec<super::Directive>>
 
 /// Reads scalar path objects from the saved source heaps, not compiled data.
 pub(super) fn read_path_values(bytes: &[u8]) -> io::Result<Vec<super::PathValue>> {
-    let resources = resources(bytes)?;
-    if !resources.is_vi {
+    let rsrc = Rsrc::parse(bytes).map_err(io::Error::from)?;
+    if !rsrc.is_vi() {
         return Ok(Vec::new());
     }
     let mut paths = Vec::new();
     let mut diagram_seen = false;
     let mut panel_seen = false;
-    for block in resources.table[4..resources.table_size].as_chunks::<12>().0 {
-        let is_diagram = match &block[..4] {
+    for block in rsrc.blocks() {
+        let is_diagram = match &block.ident() {
             b"BDHb" => {
                 if std::mem::replace(&mut diagram_seen, true) {
                     return Err(invalid("duplicate BDHb block diagram"));
@@ -215,14 +141,8 @@ pub(super) fn read_path_values(bytes: &[u8]) -> io::Result<Vec<super::PathValue>
             }
             _ => continue,
         };
-        paths.extend(super::heap::read_paths(
-            resources.table,
-            resources.table_size,
-            resources.data,
-            number(block, 4)?,
-            number(block, 8)?,
-            is_diagram,
-        )?);
+        let section = block.single_section().map_err(io::Error::from)?;
+        paths.extend(super::heap::read_paths(section, is_diagram)?);
     }
     if !panel_seen {
         return Err(invalid("missing FPHb front-panel heap for path usage"));
@@ -238,29 +158,19 @@ pub(super) fn read_path_values(bytes: &[u8]) -> io::Result<Vec<super::PathValue>
 pub(super) fn read_diagram_graph(
     bytes: &[u8],
 ) -> io::Result<Option<super::heap::graph::DiagramGraph>> {
-    let Resources {
-        is_vi,
-        table,
-        table_size,
-        data,
-    } = resources(bytes)?;
-    if !is_vi {
+    let rsrc = Rsrc::parse(bytes).map_err(io::Error::from)?;
+    if !rsrc.is_vi() {
         return Err(invalid("diagram graph requires a VI resource"));
     }
     let mut graph = None;
-    for block in table[4..table_size].as_chunks::<12>().0 {
-        if &block[..4] == b"BDHb" {
+    for block in rsrc.blocks() {
+        if &block.ident() == b"BDHb" {
             if graph.is_some() {
                 return Err(invalid("duplicate BDHb block diagram"));
             }
-            graph = Some(super::heap::read_graph(
-                table,
-                table_size,
-                data,
-                number(block, 4)?,
-                number(block, 8)?,
-            )?);
-        } else if matches!(&block[..4], b"BDHP" | b"BDHc") {
+            let section = block.single_section().map_err(io::Error::from)?;
+            graph = Some(super::heap::read_graph(section)?);
+        } else if matches!(&block.ident(), b"BDHP" | b"BDHc") {
             return Err(invalid(
                 "unsupported block diagram heap format for graph extraction",
             ));
@@ -273,31 +183,19 @@ pub(super) fn read_diagram_graph(
 pub(super) fn read_call_links(
     bytes: &[u8],
 ) -> io::Result<Option<Vec<super::call_links::CallLink>>> {
-    let resources = resources(bytes)?;
-    if !resources.is_vi {
+    let rsrc = Rsrc::parse(bytes).map_err(io::Error::from)?;
+    if !rsrc.is_vi() {
         return Ok(None);
     }
-    let mut links = None;
-    let mut version = None;
-    for block in resources.table[4..resources.table_size].as_chunks::<12>().0 {
-        match &block[..4] {
-            b"LIbd" => {
-                if links.is_some() {
-                    return Err(invalid("duplicate LIbd call-link block"));
-                }
-                links = Some(single_payload(&resources, block)?);
-            }
-            b"LVSR" => {
-                if version.is_some() {
-                    return Err(invalid("duplicate LVSR save record"));
-                }
-                let payload = single_payload(&resources, block)?;
-                let word = u32::from_be_bytes(slice(payload, 0, 4)?.try_into().unwrap());
-                version = Some(Version::from_word(word)?);
-            }
-            _ => {}
-        }
-    }
+    let links = rsrc.single_section(b"LIbd").map_err(io::Error::from)?;
+    let version = rsrc
+        .single_section(b"LVSR")
+        .map_err(io::Error::from)?
+        .map(|section| {
+            let word = u32::from_be_bytes(slice(section.raw_data(), 0, 4)?.try_into().unwrap());
+            Version::from_word(word)
+        })
+        .transpose()?;
     let Some(links) = links else {
         return Ok(Some(Vec::new()));
     };
@@ -306,7 +204,7 @@ pub(super) fn read_call_links(
             "LIbd call analysis requires saved LabVIEW 14.0 or newer",
         ));
     }
-    let links = super::call_links::parse(links)
+    let links = super::call_links::parse(links.raw_data())
         .map_err(|error| invalid(format!("LIbd call links: {error}")))?;
     let mut nodes = std::collections::BTreeSet::new();
     for link in &links {
@@ -319,25 +217,6 @@ pub(super) fn read_call_links(
     Ok(Some(links))
 }
 
-/// Reads one section-zero payload without accepting a table overlap or alias.
-fn single_payload<'a>(resources: &Resources<'a>, block: &[u8]) -> io::Result<&'a [u8]> {
-    let offset = number(block, 8)?;
-    if number(block, 4)? != 0 || offset < resources.table_size {
-        return Err(invalid("unsupported call-analysis resource section table"));
-    }
-    let section = slice(resources.table, offset, 20)?;
-    if number(section, 0)? != 0 {
-        return Err(invalid("unsupported call-analysis resource section index"));
-    }
-    let record_offset = number(section, 12)?;
-    let record = slice(
-        resources.data,
-        record_offset,
-        resources.data.len().saturating_sub(record_offset),
-    )?;
-    slice(record, 4, number(record, 0)?)
-}
-
 /// Extracts an owning-library path when orphaned-VI analysis is requested.
 pub(super) fn read_facts_with_orphaned_vi(
     bytes: &[u8],
@@ -348,12 +227,8 @@ pub(super) fn read_facts_with_orphaned_vi(
     read_connector_pane_pattern: bool,
     read_default_strings: bool,
 ) -> io::Result<(FileFacts, Vec<Vec<u8>>)> {
-    let Resources {
-        is_vi,
-        table,
-        table_size,
-        data,
-    } = resources(bytes)?;
+    let rsrc = Rsrc::parse(bytes).map_err(io::Error::from)?;
+    let is_vi = rsrc.is_vi();
     let mut separate_compiled_code = None;
     let mut file_version = None;
     let mut saved_version = None;
@@ -377,26 +252,14 @@ pub(super) fn read_facts_with_orphaned_vi(
     let mut control_defaults = None;
     let mut dthp_seen = false;
     let mut dthp_section = None;
-    for block in table[4..table_size].as_chunks::<12>().0 {
-        if &block[..4] == b"LVSR" {
-            if separate_compiled_code.is_some() || number(block, 4)? != 0 {
+    for block in rsrc.blocks() {
+        let ident = block.ident();
+        if &ident == b"LVSR" {
+            if separate_compiled_code.is_some() {
                 return Err(invalid("expected exactly one LVSR block and section"));
             }
-            let section_offset = number(block, 8)?;
-            if section_offset < table_size {
-                return Err(invalid("LVSR section overlaps the block table"));
-            }
-            let section = slice(table, section_offset, 20)?;
-            if number(section, 0)? != 0 {
-                return Err(invalid("unsupported LVSR section index"));
-            }
-            let payload_offset = number(section, 12)?;
-            let record = slice(
-                data,
-                payload_offset,
-                data.len().saturating_sub(payload_offset),
-            )?;
-            let payload = slice(record, 4, number(record, 0)?)?;
+            let section = block.single_section().map_err(io::Error::from)?;
+            let payload = section.raw_data();
             if payload.len() < 68 {
                 return Err(invalid("truncated LVSR save record"));
             }
@@ -418,104 +281,80 @@ pub(super) fn read_facts_with_orphaned_vi(
                     saved_version = Some(version);
                 }
             }
-        } else if is_vi && &block[..4] == b"BDHb" {
+        } else if is_vi && &ident == b"BDHb" {
             if diagram_seen {
                 return Err(invalid("duplicate BDHb block diagram"));
             }
             diagram_seen = true;
-            let diagram = super::heap::read_bdhb(
-                table,
-                table_size,
-                data,
-                number(block, 4)?,
-                number(block, 8)?,
-                read_default_strings,
-            )?;
+            let section = block.single_section().map_err(io::Error::from)?;
+            let diagram = super::heap::read_bdhb(section, read_default_strings)?;
             bookmarks = diagram.bookmarks;
             terminal_icon_styles = Some(diagram.terminal_icon_styles);
             diagram_string_values = diagram.string_constants;
-        } else if is_vi && matches!(&block[..4], b"BDHP" | b"BDHc") {
+        } else if is_vi && matches!(&ident, b"BDHP" | b"BDHc") {
             return Err(invalid(
                 "unsupported block diagram heap format for bookmark extraction",
             ));
-        } else if read_password && is_vi && &block[..4] == b"BDPW" {
+        } else if read_password && is_vi && &ident == b"BDPW" {
             if bdpw_seen {
                 return Err(invalid("duplicate BDPW password block"));
             }
             bdpw_seen = true;
             has_password = Some(read_bdpw_password(
-                table,
-                table_size,
-                data,
-                number(block, 4)?,
-                number(block, 8)?,
+                block.single_section().map_err(io::Error::from)?,
             )?);
-        } else if read_description && &block[..4] == b"STRG" {
+        } else if read_description && &ident == b"STRG" {
             if strg.is_some() {
                 return Err(invalid("duplicate STRG description block"));
             }
-            strg = Some((number(block, 4)?, number(block, 8)?));
-        } else if read_orphaned_vi && is_vi && &block[..4] == b"LIvi" {
+            strg = Some(block);
+        } else if read_orphaned_vi && is_vi && &ident == b"LIvi" {
             if li_vi_seen {
                 return Err(invalid("duplicate LIvi library-link block"));
             }
             li_vi_seen = true;
-            linked_library = read_vi_library_link(
-                table,
-                table_size,
-                data,
-                number(block, 4)?,
-                number(block, 8)?,
-            )?;
-        } else if read_connector_pane_pattern && is_vi && &block[..4] == b"CONP" {
+            linked_library = read_vi_library_link(block)?;
+        } else if read_connector_pane_pattern && is_vi && &ident == b"CONP" {
             if conp_seen {
                 return Err(invalid("duplicate CONP connector pane block"));
             }
             conp_seen = true;
-            conp_section = Some((number(block, 4)?, number(block, 8)?));
+            conp_section = Some(block.single_section().map_err(io::Error::from)?);
         } else if (read_connector_pane_pattern || read_default_strings)
             && is_vi
-            && &block[..4] == b"VCTP"
+            && &ident == b"VCTP"
         {
             if vctp_seen {
                 return Err(invalid("duplicate VCTP consolidated type pool block"));
             }
             vctp_seen = true;
-            vctp_section = Some((number(block, 4)?, number(block, 8)?));
-        } else if read_default_strings && is_vi && &block[..4] == b"FPHb" {
+            vctp_section = Some(block.single_section().map_err(io::Error::from)?);
+        } else if read_default_strings && is_vi && &ident == b"FPHb" {
             if fphb_seen {
                 return Err(invalid("duplicate FPHb front-panel heap"));
             }
             fphb_seen = true;
             control_defaults = Some(super::heap::read_fphb(
-                table,
-                table_size,
-                data,
-                number(block, 4)?,
-                number(block, 8)?,
+                block.single_section().map_err(io::Error::from)?,
             )?);
-        } else if read_default_strings && is_vi && matches!(&block[..4], b"FPHP" | b"FPHc") {
+        } else if read_default_strings && is_vi && matches!(&ident, b"FPHP" | b"FPHc") {
             return Err(invalid(
                 "unsupported front-panel heap format for default-value extraction",
             ));
-        } else if read_default_strings && is_vi && &block[..4] == b"DTHP" {
+        } else if read_default_strings && is_vi && &ident == b"DTHP" {
             if dthp_seen {
                 return Err(invalid("duplicate DTHP heap type slice"));
             }
             dthp_seen = true;
-            dthp_section = Some((number(block, 4)?, number(block, 8)?));
+            dthp_section = Some(block.single_section().map_err(io::Error::from)?);
         }
     }
     let separate_compiled_code =
         separate_compiled_code.ok_or_else(|| invalid("missing LVSR save record"))?;
     let has_description = if read_description {
         Some(match strg {
-            Some((section_count_minus_one, section_offset)) => read_strg_description(
-                table,
-                table_size,
-                data,
-                section_count_minus_one,
-                section_offset,
+            Some(block) => read_strg_description(
+                block,
                 file_version.ok_or_else(|| invalid("missing LVSR version for STRG description"))?,
             )?,
             None => false,
@@ -527,7 +366,7 @@ pub(super) fn read_facts_with_orphaned_vi(
         let conp = conp_section.ok_or_else(|| invalid("missing CONP connector pane block"))?;
         let vctp =
             vctp_section.ok_or_else(|| invalid("missing VCTP consolidated type pool block"))?;
-        super::connector::read_pattern(table, table_size, data, conp, vctp)?
+        super::connector::read_pattern(conp, vctp)?
     } else {
         None
     };
@@ -539,14 +378,13 @@ pub(super) fn read_facts_with_orphaned_vi(
             let version = file_version
                 .ok_or_else(|| invalid("missing LVSR version for default-value decoding"))?;
             let dthp = super::typed_data::read_dthp(
-                table,
-                table_size,
-                data,
-                dthp_section.ok_or_else(|| invalid("missing DTHP heap type slice"))?,
+                dthp_section
+                    .ok_or_else(|| invalid("missing DTHP heap type slice"))?
+                    .raw_data(),
             )?;
             let vctp =
                 vctp_section.ok_or_else(|| invalid("missing VCTP consolidated type pool"))?;
-            let types = super::vctp::read_vctp(table, table_size, data, vctp)
+            let types = super::vctp::read_vctp(vctp)
                 .map_err(|error| invalid(format!("VCTP type pool: {error}")))?;
             Some(super::typed_data::read_default_strings(
                 &types, dthp, &controls, version,
@@ -580,50 +418,12 @@ pub(super) fn read_facts_with_orphaned_vi(
 }
 
 /// Reads the owning `.lvlib` path from the VI's `VILB` entry in its `LIvi` table.
-fn read_vi_library_link(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    section_count_minus_one: usize,
-    section_offset: usize,
-) -> io::Result<Option<PathBuf>> {
-    let section_count = section_count_minus_one
-        .checked_add(1)
-        .ok_or_else(|| invalid("LIvi section count overflow"))?;
-    let section_table_size = section_count
-        .checked_mul(20)
-        .ok_or_else(|| invalid("LIvi section table size overflow"))?;
-    if section_offset < table_size {
-        return Err(invalid("LIvi section overlaps the block table"));
-    }
-    let sections = slice(table, section_offset, section_table_size)?;
-    let mut library_path = None;
-    let mut section_zero_seen = false;
-    for section in sections.as_chunks::<20>().0 {
-        if number(section, 0)? != 0 {
-            continue;
-        }
-        if section_zero_seen {
-            return Err(invalid("duplicate LIvi section 0"));
-        }
-        section_zero_seen = true;
-        let record_offset = number(section, 12)?;
-        let record = slice(
-            data,
-            record_offset,
-            data.len().saturating_sub(record_offset),
-        )?;
-        let payload = slice(record, 4, number(record, 0)?)?;
-        if let Some(path) = read_vilb_path(payload)?
-            && library_path.replace(path).is_some()
-        {
-            return Err(invalid("multiple owning-library paths in LIvi"));
-        }
-    }
-    if !section_zero_seen {
-        return Err(invalid("missing LIvi section 0"));
-    }
-    Ok(library_path)
+fn read_vi_library_link(block: BlockRef<'_, '_>) -> io::Result<Option<PathBuf>> {
+    let section = block
+        .section(0)
+        .map_err(io::Error::from)?
+        .ok_or_else(|| invalid("missing LIvi section 0"))?;
+    read_vilb_path(section.raw_data())
 }
 
 /// Finds the VI-relative PTH0 owner path, translating empty components to `..`.
@@ -685,34 +485,9 @@ pub(super) fn read_pth0(payload: &[u8], offset: usize) -> io::Result<(u16, Vec<S
 }
 
 /// Reads the BDPW hash list without retaining or exposing password material.
-fn read_bdpw_password(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    section_count_minus_one: usize,
-    section_offset: usize,
-) -> io::Result<bool> {
-    let section_count = section_count_minus_one
-        .checked_add(1)
-        .ok_or_else(|| invalid("BDPW section count overflow"))?;
-    if section_count != 1 {
-        return Err(invalid("unsupported BDPW section count"));
-    }
-    if section_offset < table_size {
-        return Err(invalid("BDPW section overlaps the block table"));
-    }
-    let section = slice(table, section_offset, 20)?;
-    if number(section, 0)? != 0 {
-        return Err(invalid("unsupported BDPW section index"));
-    }
-    let record_offset = number(section, 12)?;
-    let record = slice(
-        data,
-        record_offset,
-        data.len().saturating_sub(record_offset),
-    )?;
-    let hashes = slice(record, 4, number(record, 0)?)?;
-    if hashes.len() < 16 || hashes.len() % 16 != 0 {
+fn read_bdpw_password(section: SectionRef<'_>) -> io::Result<bool> {
+    let hashes = section.raw_data();
+    if hashes.len() < 16 || !hashes.len().is_multiple_of(16) {
         return Err(invalid("invalid BDPW password hash list"));
     }
 
@@ -724,41 +499,12 @@ fn read_bdpw_password(
 }
 
 /// Reads the first STRG string, which stores the owning VI's description.
-fn read_strg_description(
-    table: &[u8],
-    table_size: usize,
-    data: &[u8],
-    section_count_minus_one: usize,
-    section_offset: usize,
-    version: Version,
-) -> io::Result<bool> {
-    let section_count = section_count_minus_one
-        .checked_add(1)
-        .ok_or_else(|| invalid("STRG section count overflow"))?;
-    let section_table_size = section_count
-        .checked_mul(20)
-        .ok_or_else(|| invalid("STRG section table size overflow"))?;
-    if section_offset < table_size {
-        return Err(invalid("STRG section overlaps the block table"));
-    }
-    let sections = slice(table, section_offset, section_table_size)?;
-    let mut description_section = None;
-    for section in sections.as_chunks::<20>().0 {
-        if number(section, 0)? == 0 {
-            if description_section.is_some() {
-                return Err(invalid("duplicate STRG description section"));
-            }
-            description_section = Some(section);
-        }
-    }
-    let section = description_section.ok_or_else(|| invalid("missing STRG section 0"))?;
-    let record_offset = number(section, 12)?;
-    let record = slice(
-        data,
-        record_offset,
-        data.len().saturating_sub(record_offset),
-    )?;
-    let payload = slice(record, 4, number(record, 0)?)?;
+fn read_strg_description(block: BlockRef<'_, '_>, version: Version) -> io::Result<bool> {
+    let section = block
+        .section(0)
+        .map_err(io::Error::from)?
+        .ok_or_else(|| invalid("missing STRG section 0"))?;
+    let payload = section.raw_data();
 
     let (count_size, length_size) = if version.major >= 4 { (0, 4) } else { (4, 1) };
     let string_count = if count_size == 0 {
@@ -1582,5 +1328,72 @@ mod tests {
                 .to_string()
                 .contains("string constant has no ConstValue")
         );
+    }
+
+    #[test]
+    fn round_trips_every_real_binary_fixture_losslessly() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures");
+        let files = crate::scan::discover_files(&root, &[]).unwrap();
+        let mut checked = 0usize;
+        for path in files {
+            let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
+                continue;
+            };
+            if !["vi", "vit", "vim", "ctl"]
+                .iter()
+                .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+            {
+                continue;
+            }
+            let bytes = std::fs::read(root.join(&path)).unwrap();
+            let parsed = lv_file_format::Rsrc::parse(&bytes)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let original_sections: Vec<([u8; 4], u32, Vec<u8>)> = parsed
+                .blocks()
+                .flat_map(|block| {
+                    block.sections().map(|section| {
+                        (
+                            section.ident(),
+                            section.index(),
+                            section.raw_data().to_vec(),
+                        )
+                    })
+                })
+                .collect();
+            let owned = parsed.into_owned();
+            assert_eq!(
+                owned.write().unwrap(),
+                bytes,
+                "untouched write mismatch for {}",
+                path.display()
+            );
+            let repacked = owned
+                .write_repacked()
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let reparsed = lv_file_format::Rsrc::parse(&repacked)
+                .unwrap_or_else(|error| panic!("{}: reparse failed: {error}", path.display()));
+            let reparsed_sections: Vec<([u8; 4], u32, Vec<u8>)> = reparsed
+                .blocks()
+                .flat_map(|block| {
+                    block.sections().map(|section| {
+                        (
+                            section.ident(),
+                            section.index(),
+                            section.raw_data().to_vec(),
+                        )
+                    })
+                })
+                .collect();
+            assert_eq!(
+                reparsed_sections,
+                original_sections,
+                "repacked section content mismatch for {}",
+                path.display()
+            );
+            checked += 1;
+        }
+        assert!(checked > 0, "expected real binary fixtures");
     }
 }
