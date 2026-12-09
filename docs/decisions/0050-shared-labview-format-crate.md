@@ -302,6 +302,32 @@ rsrc.section_mut(b"LIvi", 0)?.set(links.write(version)?)?;
 let out = rsrc.write();                       // untouched sections reproduced exactly
 ```
 
+### API status
+
+The sketch above is aspirational. What exists today is confirmed by
+`lv-file-format/tests/consumer_workflow.rs`, an integration test that uses only
+public items, the way lvpm or a future `--fix` would, and by a block-edit pass
+over every real binary fixture in WireLint's tests. lvpm itself was not touched.
+
+| Operation an editing tool needs (lvpm's name) | Call |
+|---|---|
+| Parse and write a container (`Rsrc::parse`, `write`) | `OwnedRsrc::parse`, `OwnedRsrc::write`; untouched files reproduce their bytes |
+| Version (`Rsrc::version`) | `OwnedRsrc::lvsr()?.version()` |
+| Find and replace a section | `section`, `section_mut`, `OwnedSection::set_data` |
+| Read or write a zlib-coded section (`heap_hash`) | `OwnedSection::decode(Coding::Zlib)`, `set_decoded` |
+| Parse and write a link list (`LinkSection`) | `LinkSection::parse(.., LinkParseMode::Tolerant)`, `write`; unknown tails are guarded by `NO_PAD_KINDS` |
+| Build or edit a path (`Pth`) | `Pth` with public fields, `parse`, `write` |
+| Set a flag in `LVSR` and keep its extra bytes | `Lvsr::patch_vi_flags2`, `patch_instrument_state` |
+| Drop compiled blocks, add a block (`edit_blocks`) | `OwnedRsrc::remove_blocks`, `add_block` |
+| Verify the result before replacing a file | `Rsrc::parse_with_options` with `strict: true`, then compare sections |
+
+Not yet available, and needed before lvpm or `--fix` can finish the same jobs:
+`BDPW` hash recomputation (MD5, salt recovery), `VITS` tag insertion, per-kind
+class-API and .NET link tails, `VILSPathRef` access, and the lvpm-specific path
+and tree logic, which is policy and stays in lvpm. The API takes `&[u8; 4]`
+identifiers and returns `Result<_, Error>`; `Error` implements
+`std::error::Error`, so it works with `anyhow`.
+
 - Sections are addressed by `(ident, index)`; `Section::data()` applies the
   coding and returns the decoded bytes.
 - `Error` distinguishes `Malformed`, `Unsupported` and `Limit`, converts to
@@ -513,9 +539,16 @@ confirmed when picked up.
   verbatim and could silently corrupt a section whose earlier objects changed
   size. The kind list is ported from lvpm's `NO_PADS` and attributed in the
   crate notices.
-- [ ] Block-list edits (`edit_blocks`): drop blocks, add a block, rebuild the
-  block-info list; refuse tables that are not contiguous or that name sections
-  in dropped blocks.
+- [x] Block-list edits (`edit_blocks`): `OwnedRsrc::remove_blocks` and
+  `add_block` rebuild the block-info list and refuse tables that are not
+  contiguous or that name sections in dropped blocks. Verified on a corruption
+  sweep of the block-info bytes (no panics), a synthetic file, and every real
+  fixture in WireLint's tests.
+- [x] Public API confirmed for an external editing tool: the consumer workflow
+  test (Part 4, "API status"). Added `OwnedRsrc::lvsr`, `OwnedSection::decode`
+  and `set_decoded`, and `Lvsr::patch_vi_flags2` and `patch_instrument_state`,
+  which were the four calls that test could not make. lvpm itself is not
+  changed.
 - [ ] Class-API tail reflow (every `*PI` kind, `DyOM`, `PNOM`): API cache,
   ancestor list from version 16, class-parents list from version 20, offset
   list on heap-side lists, trailing byte on `DRPI`; `TCPI` records.
