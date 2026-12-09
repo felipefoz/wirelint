@@ -5,10 +5,10 @@
 **Version:** 0.1.0
 **License:** MIT
 **Dependencies:**
-- roxmltree (0.21)
 - flate2 (1)
+- roxmltree (0.21)
 
-Generated: 2026-12-08 21:05:28 UTC  
+Generated: 2026-12-09 07:29:34 UTC  
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Table of Contents
@@ -126,6 +126,7 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 ### src\links.rs
 
 - pub const MAX_LINKS
+- pub const NO_PAD_KINDS
 - pub enum LinkBlock
 - impl LinkBlock
 - pub enum LinkParseMode
@@ -340,6 +341,7 @@ A small big-endian record writer with LabVIEW alignment and Pascal strings.
 ```rust
 impl Writer {
     pub fn new() -> Self;
+    pub fn position(&self) -> usize;
     pub fn bytes(&mut self, bytes: &[u8]);
     pub fn u8(&mut self, value: u8);
     pub fn u16(&mut self, value: u16);
@@ -1018,6 +1020,19 @@ pub const MAX_LINKS: usize
 ```
 
 Maximum number of link objects or call-node entries accepted in one section.
+
+### NO_PAD_KINDS
+
+```rust
+pub const NO_PAD_KINDS: &[&[u8; N]]
+```
+
+Kinds whose bytes after the shared header hold no position-dependent padding
+(typed link info, offset lists, trailing owner-path references, self-padded
+strings, fixed fields), so a [`LinkPayload::Raw`] tail may shift freely.
+
+The list is ported from lvpm's `NO_PADS` (`src/linkfix.rs`, MIT OR Apache-2.0),
+which derived it from pylabview's `LVlinkinfo.py`; see `THIRD_PARTY_NOTICES.md`.
 
 ### LinkBlock
 

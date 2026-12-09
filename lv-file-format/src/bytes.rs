@@ -101,6 +101,12 @@ impl Writer {
         Self::default()
     }
 
+    /// Returns the number of bytes written so far, which is the current offset
+    /// that alignment is measured from.
+    pub fn position(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// Appends bytes verbatim.
     pub fn bytes(&mut self, bytes: &[u8]) {
         self.bytes.extend_from_slice(bytes);

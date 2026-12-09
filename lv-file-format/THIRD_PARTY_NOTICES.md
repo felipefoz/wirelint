@@ -80,6 +80,11 @@ open items in decision 0050.
   `IUVI` basic, typed, and offset link layouts in `LVlinkinfo.py`, and the
   qualified-name and type-index encodings in `LVmisc.py`.
 - pylabview's `LVclasses.py` for the `PTH0` component format.
+- The list of link kinds without position-dependent padding (`NO_PAD_KINDS` in
+  `links.rs`) is ported from lvpm's `NO_PADS` constant in `src/linkfix.rs`
+  (MIT OR Apache-2.0, revision `911eed8`), where it was derived from
+  pylabview's `LVlinkinfo.py`. Only the list of four-letter kind identifiers is
+  taken; no code is copied.
 - lvpm's
   [`deptree.py`](https://github.com/labview-package-manager/lvpm/blob/master/tools/linkfix/deptree.py)
   and [`linkobjs.py`](https://github.com/labview-package-manager/lvpm/blob/master/tools/linkfix/linkobjs.py)

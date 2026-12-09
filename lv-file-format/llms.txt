@@ -5,10 +5,10 @@
 **Version:** 0.1.0
 **License:** MIT
 **Dependencies:**
-- roxmltree (0.21)
 - flate2 (1)
+- roxmltree (0.21)
 
-Generated: 2026-12-08 21:05:28 UTC  
+Generated: 2026-12-09 07:29:34 UTC  
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Core Documentation
@@ -131,6 +131,7 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 ### src\links.rs
 
 - pub const MAX_LINKS
+- pub const NO_PAD_KINDS
 - pub enum LinkBlock
 - impl LinkBlock
 - pub enum LinkParseMode

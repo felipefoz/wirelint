@@ -9,6 +9,17 @@ use crate::{Error, PathEncoding, Pth, Reader, Result, Version, Writer};
 pub const MAX_LINKS: usize = 100_000;
 const MAX_NAME_PARTS: usize = 128;
 
+/// Kinds whose bytes after the shared header hold no position-dependent padding
+/// (typed link info, offset lists, trailing owner-path references, self-padded
+/// strings, fixed fields), so a [`LinkPayload::Raw`] tail may shift freely.
+///
+/// The list is ported from lvpm's `NO_PADS` (`src/linkfix.rs`, MIT OR Apache-2.0),
+/// which derived it from pylabview's `LVlinkinfo.py`; see `THIRD_PARTY_NOTICES.md`.
+pub const NO_PAD_KINDS: &[&[u8; 4]] = &[
+    b"VILB", b"VIVI", b"VICC", b"VIPV", b"IUVI", b"TDCC", b"PUPV", b"DSDS", b"BSVR", b"SVVI",
+    b"DSSV", b"XNXI", b"VIXN", b"H2CC", b"V2CC", b"NEXF", b"DSEF",
+];
+
 /// Which RSRC link-list block to address.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LinkBlock {
@@ -62,6 +73,11 @@ pub enum LinkPayload {
     LibraryOwner,
     /// Unparsed tail for kinds without a dedicated decoder (only produced in
     /// [`LinkParseMode::Tolerant`]).
+    ///
+    /// `tail_pos` is the section offset the tail was read at. Padding inside a
+    /// tail is relative to the section, so [`LinkSection::write`] refuses to
+    /// move a tail of a kind not listed in [`NO_PAD_KINDS`] by anything but a
+    /// multiple of four bytes.
     Raw { tail: Vec<u8>, tail_pos: usize },
 }
 
@@ -230,7 +246,14 @@ impl LinkSection {
                     }
                 }
                 LinkPayload::LibraryOwner => {}
-                LinkPayload::Raw { tail, .. } => {
+                LinkPayload::Raw { tail, tail_pos } => {
+                    let moved = writer.position().abs_diff(*tail_pos);
+                    if !moved.is_multiple_of(4) && !NO_PAD_KINDS.contains(&&object.ident) {
+                        return Err(Error::unsupported(format!(
+                            "link kind {:?} moved by {moved} bytes and its padding layout is not known",
+                            String::from_utf8_lossy(&object.ident)
+                        )));
+                    }
                     writer.bytes(tail);
                 }
             }
@@ -536,5 +559,64 @@ mod tests {
                 "tolerant prefix length {len}"
             );
         }
+    }
+
+    /// A section holding one object of a kind with no decoder, parsed tolerantly
+    /// so its tail carries the position it was read at.
+    fn unknown_kind_section(ident: &[u8; 4]) -> LinkSection {
+        let known = LinkSection {
+            list_ident: *b"LVIN",
+            header_extra: Vec::new(),
+            objects: vec![LinkObject {
+                ident: *b"VIVI",
+                payload: LinkPayload::Raw {
+                    tail: vec![1, 2, 3, 4, 5, 6, 7, 8],
+                    tail_pos: 0,
+                },
+                ..owner_link(0)
+            }],
+        };
+        let mut encoded = known.write(LV24).unwrap();
+        let at = encoded.windows(4).position(|w| w == b"VIVI").unwrap();
+        encoded[at..at + 4].copy_from_slice(ident);
+        LinkSection::parse(&encoded, LV24, LinkParseMode::Tolerant).unwrap()
+    }
+
+    #[test]
+    fn refuses_to_shift_an_undecoded_tail_by_a_non_multiple_of_four() {
+        let mut section = unknown_kind_section(b"ZZZZ");
+        let original = section.write(LV24).unwrap();
+        assert_eq!(
+            LinkSection::parse(&original, LV24, LinkParseMode::Tolerant)
+                .unwrap()
+                .write(LV24)
+                .unwrap(),
+            original,
+            "an untouched section must reproduce its bytes"
+        );
+
+        // A three-byte name part grows the object by four bytes: still aligned.
+        section.objects[0].qualified_name.push(b"abc".to_vec());
+        assert!(section.write(LV24).is_ok());
+
+        // A one-byte part grows it by two: the tail's padding would be wrong.
+        section.objects[0].qualified_name = vec![b"x".to_vec()];
+        assert!(matches!(
+            section.write(LV24),
+            Err(Error::Unsupported(message)) if message.contains("ZZZZ")
+        ));
+    }
+
+    #[test]
+    fn lets_tails_of_kinds_without_position_padding_shift_freely() {
+        // `VIVI` has no decoder but is listed in `NO_PAD_KINDS`.
+        assert!(NO_PAD_KINDS.contains(&b"VIVI"));
+        let mut section = unknown_kind_section(b"VIVI");
+        assert!(matches!(
+            section.objects[0].payload,
+            LinkPayload::Raw { .. }
+        ));
+        section.objects[0].qualified_name = vec![b"x".to_vec()];
+        assert!(section.write(LV24).is_ok());
     }
 }
