@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 
-This record is also a handoff. Part 1 is the decision. Parts 2 to 5 hold the
+This record is also a handoff. Part 1 is the decision. Parts 2 to 6 hold the
 research behind it, with each claim marked by how well it is verified, so work
 can resume without redoing the survey. Source locations in WireLint are
 accurate as of commit `5b62d12` and will drift.
@@ -296,7 +296,98 @@ let out = rsrc.write();                       // untouched sections reproduced e
   only when the tolerant boundary scan is enabled. Callers that need certainty
   (WireLint) reject `Raw`.
 
-## Part 5: Handoff
+## Part 5: Write support for `--fix`
+
+Added 2026-12-08 after the `Rsrc` and link migration. The roadmap lists an
+opt-in `--fix` as exploration only ([roadmap](../roadmap.md)). This part records
+what the crate must be able to do so that choosing to build it later does not
+force a redesign. It does not commit WireLint to any fix.
+
+### Division of responsibility
+
+- The crate owns **how to change bytes safely**: typed edit operations on a
+  parsed file, lossless writing, and checks that an edit touched only what it
+  meant to. It stays policy-free: no rule IDs and no notion of "safe fix".
+- WireLint owns **what to change and whether it may**: mapping a finding to a
+  fix, the safe/unsafe classification, `--fix`/preview/rule selection, conflict
+  handling between fixes, and reporting applied and remaining findings.
+
+### What the crate has and lacks
+
+| Need | State |
+|---|---|
+| Untouched sections reproduced byte for byte; edited sections repacked with correct offsets | Done (`OwnedRsrc`, `write`, `write_repacked`) |
+| Decoded content of untouched sections unchanged after an edit | Tested (`repacking_an_edit_keeps_untouched_sections_and_their_decoded_content`) |
+| Link section and `PTH0` writers | Done for `IUVI`, `VILB` and raw tails; no other kinds |
+| Typed setters for `LVSR` flags that keep bytes beyond the nominal record size | Missing; `Lvsr` is read-only |
+| Zlib-coded sections re-encoded (`BDHb`, `VCTP`, ...) | `encode_zlib` exists; coded-section edit helper missing |
+| Heap edits | Missing. Prefer same-size in-place patches of a known field to a general heap writer: labview-mcp's heap writer failed on one of 1,941 files |
+| `BDPW` and heap hash recomputation (needed for source-only and some password changes) | Missing; optional MD5 feature planned |
+| XML source-preserving edits (`.lvlib`, `.lvclass`, `.lvproj`) | Missing. `roxmltree` exposes byte ranges for nodes and attributes (to confirm for 0.21), so a range-based patch may avoid adding `quick-xml` |
+
+### Requirements
+
+1. **Lossless gate before any edit.** A section may be edited only if
+   `write(parse(section))` reproduces its bytes. This matters for the tolerant
+   link mode: `Raw` tails are kept verbatim, but padding is relative to the
+   section position, so any size change re-pads later objects. Refuse to edit
+   what does not round trip.
+2. **Edits are explicit and verifiable.** An edit names `(block, section)` and
+   the change. After writing, the file is re-parsed, every other section is
+   compared (raw bytes, or decompressed contents for coded sections), and
+   WireLint re-runs the rule to confirm the finding is gone.
+3. **Integrity side effects are part of the edit, not the caller's problem.**
+   lvpm measured that setting the source-only flag alone is not enough; it also
+   adds a VI tag, removes compiled blocks and recomputes `BDPW` and heap hashes.
+   Each fixable change needs its own list of side effects, measured against a
+   real LabVIEW load.
+4. **No fix is "safe" until LabVIEW loads the result.** There is no LabVIEW in CI.
+   Until a fix has a recorded load test (as labview-mcp did for its patches), it
+   is at best an unsafe fix behind explicit opt-in, previewed by default.
+5. **Conflicting fixes** are detected by `(ident, section index, byte range)`
+   overlap, so WireLint can reject or order them. Fixes to different sections of
+   one file are applied in a single parse-edit-write pass, not one write each.
+6. **File handling is WireLint's.** Write to a temporary file in the same folder
+   and rename it over the original, keep the original untouched on any
+   verification failure, and accept that LabVIEW may hold the file open (Windows
+   locks, source-control state). This follows
+   [decision 0002](0002-windows-linux-compatibility.md).
+
+### Candidate fixes, by how much write support each needs
+
+This is an assessment, not a plan. Rule behavior and bit meanings are those of
+Part 2, including its open items.
+
+| Rule | Possible fix | Needs | Concern |
+|---|---|---|---|
+| `auto-error-handling` | Set `viFlags2` bit 29 | `Lvsr` setter | Whether any hash or compiled-code state depends on it is unmeasured |
+| `debugging-status` | Clear `instrState` bit 9 | `Lvsr` setter | Compiled code may assume debugging; unmeasured |
+| `no-breakpoints` | Clear breakpoints | `Lvsr` setter and likely a heap edit | Bit 29 versus `execFlags` bit 12 is an open item |
+| `password-set` | Remove the password | `BDPW` rewrite, hashes | Needs the password to be correct; may be undesirable to automate |
+| `separate-compiled-code` | Mark source-only | Heap tag, block removal, `BDPW` and heap hashes | The most invasive; two conflicting block lists (Part 2) |
+| `terminal-style` | Flip `objFlags` bit 26 | Same-size heap patch | The bit meaning is the project's own finding |
+| `orphaned-vi` | Add the VI to its library | XML edit of the `.lvlib` | Changes a different file than the finding's |
+| `file-description` | None | n/a | Needs text a tool cannot invent |
+| `connector-pane-pattern`, SAST rules | None | n/a | Not mechanically fixable |
+
+The first useful milestone is therefore the `Lvsr` setter plus the lossless gate
+and verification pass, because it supports the cheapest candidates and exercises
+the whole pipeline. It should be implemented together with a decision on the
+fix model, not before.
+
+### Alternatives
+
+- **Typed setters per block** (`Lvsr::with_auto_error_handling(bool)`), over
+  `OwnedSection::set_data` with caller-built bytes. Preferred: the crate keeps
+  the layout knowledge and the preservation of extra bytes in one place.
+- **Generic byte-range patches only.** Simpler, but pushes layout knowledge into
+  WireLint and makes the lossless and side-effect checks easy to skip.
+- **Delegate fixes to LabVIEW (VI Server) instead of editing files.** Safest for
+  integrity but needs a LabVIEW installation, which contradicts WireLint being an
+  independent static analyzer. Worth recording as the reference oracle for
+  validating file edits rather than as the fix mechanism.
+
+## Part 6: Handoff
 
 ### Status
 - The crate name (`lv-file-format`), MIT license, workspace split, layering,
@@ -432,10 +523,12 @@ confirmed when picked up.
 - [x] Decompressed-section comparison for edited files: the crate's
   `repacking_an_edit_keeps_untouched_sections_and_their_decoded_content`
   and WireLint's real-fixture repack check.
-- [ ] Truncation tests: every prefix returns an error without panicking.
-  Covered for the container, link sections (strict and tolerant), the diagram
-  graph and paths. Not yet covered for `Lvsr`/`Bdpw`/`Dthp`, `Vctp`, the heap
-  walker and default data.
+- [x] Truncation tests: every prefix returns an error without panicking. Covered
+  for the container, link sections (strict and tolerant), the diagram graph,
+  the heap walker (an empty heap is accepted and has no facts), `Vctp`, default
+  data (a truncated control is reported as undecodable and yields no partial
+  value), `Lvsr`, `Bdpw`, `Dthp` and paths. Not covered: `STRG`, `CONP` and the
+  XML reader, which have malformed-input tests but no prefix sweep.
 - [ ] Pin the relative-path join rule. The rule (an empty component is one level
   up from the VI file) is implemented in WireLint and pinned by its CLI tests;
   the crate has no join function to test. Add one only when the lvpm validation
@@ -443,6 +536,23 @@ confirmed when picked up.
 - [x] Dedicated tests for `heap/graph.rs` (same commit): fan-out and forward
   references, unresolved and shared endpoints, malformed identities, limits,
   empty diagram and truncation.
+
+**Write support for `--fix` (Part 5; not scheduled)**
+
+- [ ] Decide the fix model in its own decision record before implementing:
+  safe versus unsafe fixes, preview, conflict handling and reporting (roadmap
+  item).
+- [ ] Lossless gate: refuse to edit a section that does not round trip, and
+  refuse to edit `Raw` link tails.
+- [ ] `Lvsr` typed setters that keep bytes beyond the nominal record size.
+- [ ] Edit helper for zlib-coded sections, and a post-write verification pass
+  (re-parse, compare untouched sections, re-run the rule).
+- [ ] Measure side effects against a real LabVIEW load for each candidate fix
+  (hashes, compiled code); until then no fix is classified safe.
+- [ ] Optional MD5 feature for `BDPW` and heap hashes (shared with the lvpm
+  validation).
+- [ ] Same-size heap field patch, and a source-preserving XML edit based on
+  `roxmltree` ranges (confirm they exist in 0.21 before relying on them).
 
 **Publication**
 
