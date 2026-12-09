@@ -256,4 +256,27 @@ mod tests {
         assert!(Dthp::parse(&[0, 11]).is_err());
         assert!(Dthp::parse(&[0, 1, 0, 3, 0]).is_err());
     }
+
+    #[test]
+    fn rejects_truncated_block_payloads_without_panicking() {
+        let lvsr = vec![0u8; 68];
+        assert!(Lvsr::parse(&lvsr).is_ok());
+        for len in 0..lvsr.len() {
+            assert!(Lvsr::parse(&lvsr[..len]).is_err(), "LVSR prefix {len}");
+        }
+
+        let bdpw = [0x11u8; 32];
+        for len in 0..bdpw.len() {
+            assert_eq!(
+                Bdpw::parse(&bdpw[..len]).is_ok(),
+                len == 16,
+                "BDPW prefix {len}"
+            );
+        }
+
+        let dthp = [0u8, 11, 0, 3];
+        for len in 0..dthp.len() {
+            assert!(Dthp::parse(&dthp[..len]).is_err(), "DTHP prefix {len}");
+        }
+    }
 }

@@ -661,4 +661,28 @@ mod tests {
         assert_eq!(trailing_label(b"\x03ab"), b"");
         assert_eq!(trailing_label(b""), b"");
     }
+
+    #[test]
+    fn never_yields_a_partial_value_for_a_truncated_control() {
+        let pool = type_pool(
+            &[
+                type_desc(0x30, &[0xff; 4]),
+                type_desc(0x50, &[0, 2, 0, 0, 0, 0]),
+            ],
+            &[0, 1],
+        );
+        let mut data = string(b"first");
+        data.extend_from_slice(&string(b"second"));
+        let complete = defaults(&pool, (2, 1), &[control(2, data.clone())]).unwrap();
+        assert_eq!(complete.values.len(), 2);
+        assert!(complete.undecodable.is_empty());
+        for len in 0..data.len() {
+            let result = defaults(&pool, (2, 1), &[control(2, data[..len].to_vec())]).unwrap();
+            assert!(result.values.is_empty(), "prefix length {len}");
+            assert!(
+                matches!(result.undecodable.as_slice(), [(0, Error::Malformed(_))]),
+                "prefix length {len}"
+            );
+        }
+    }
 }

@@ -270,4 +270,20 @@ mod tests {
                 .is_err()
         );
     }
+
+    #[test]
+    fn rejects_every_truncated_type_pool_prefix_without_panicking() {
+        let entries = vec![
+            td_entry(0x01, &[0xde, 0xad, 0xbe, 0xef]),
+            td_entry(FUNCTION_TYPE, &function_body(&[7, 9], 0x60)),
+        ];
+        let payload = vctp_payload(&entries, &[1]);
+        assert!(Vctp::parse(payload.clone()).is_ok());
+        for len in 0..payload.len() {
+            assert!(
+                Vctp::parse(payload[..len].to_vec()).is_err(),
+                "prefix length {len}"
+            );
+        }
+    }
 }

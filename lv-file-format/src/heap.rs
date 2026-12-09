@@ -712,6 +712,19 @@ mod tests {
         let facts = parse_diagram_heap(&decoded, false).unwrap();
         assert_eq!(facts.free_labels, vec![b"plain note".to_vec()]);
         assert_eq!(facts.terminal_icon_styles, vec![true]);
+        // An empty heap has no facts; every other proper prefix is truncated.
+        assert!(
+            parse_diagram_heap(&[], false)
+                .unwrap()
+                .free_labels
+                .is_empty()
+        );
+        for len in 1..decoded.len() {
+            assert!(
+                parse_diagram_heap(&decoded[..len], false).is_err(),
+                "prefix length {len}"
+            );
+        }
 
         let graph = rsrc.diagram_graph().unwrap().unwrap();
         assert_eq!(graph.containing_diagram(10), Some(1));
