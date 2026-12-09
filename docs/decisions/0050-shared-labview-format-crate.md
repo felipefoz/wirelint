@@ -529,15 +529,14 @@ Verification in place:
 - **Compiled-block list: lvpm's 23-block list is the working choice.** lvpm's
   list is measured (97 VIPM packages: present in embedded VIs, in at most 0.1%
   of separate ones). The labview-mcp claim that `DFDS` and `TM80` must stay is
-  not backed by a measurement we could reproduce. A LabVIEW load test on one
-  sample passes with either list (see "LabVIEW load test" below). Revisit when
-  a more complex sample is tested.
+  not backed by a measurement we could reproduce. Both lists passed the
+  LabVIEW run checks on the echo and array-doubling samples below. Keep
+  lvpm's list as the working choice; the checks cover only LabVIEW 2024.
 - **Source-only tag with the value `false`: `set_vi_tag` changes it to `true`.**
   lvpm's `tag_source_only` returns early when the name exists, so it would keep
-  `false`. Our behaviour was run in LabVIEW 2024 on the flipped variant and on
-  the original `false` variant: both open and run. Whether LabVIEW then
-  recompiles a VI whose tag was `false` has not been tested; it is the open
-  question below.
+  `false`. The complex sample ran with either tag value after stripping the
+  same blocks. This shows that `false` did not prevent execution in the tested
+  session, but does not establish whether LabVIEW recompiled it from source.
 - **Refusal stays in the caller.** The crate refuses unverifiable `BDPW`
   hashes and unrecognised `VITS` layouts, and parses old flag widths. lvpm's
   pre-10.0 refusal and its measured compiler crash belong to the fix layer
@@ -567,6 +566,34 @@ Limits of this result: one trivial VI, one LabVIEW version. A run does not
 show the VI was loaded from source rather than from leftover compiled code.
 Nothing was saved back to disk.
 
+### Complex LabVIEW load test (2026-12-09, LabVIEW 2024 64-bit 24.3.7f7)
+
+`Array Doubler.vi` reads an I32 array (saved default `[3,-1,0,7]`), calls
+`Double Value.vi` as a static subVI in an auto-indexed For Loop, and returns
+the resulting array. The helper multiplies each value by two. Both VIs were
+saved with compiled code embedded. Each variant kept an unchanged copy of the
+helper alongside the caller.
+
+| Caller variant | Removed sections | `NI.LV.All.SourceOnly` | Runs passed |
+|---|---:|---|---:|
+| Byte-identical control | 0 | Unchanged | 3/3 |
+| 7-block list | 6 | `true` | 3/3 |
+| 23-block list | 17 | `true` | 3/3 |
+| 23-block list, false tag | 17 | `false` | 3/3 |
+
+All edited variants set `LVSR` bit 10 and removed both `VICD` sections.
+The longer list also removed `DFDS`, both `TM80` sections, and `LIds`, among
+others. After repacking, the public crate API verified `BDPW`, the saved
+version, and byte equality of sections outside the intended changes.
+`lvai_run_vi_and_read_values` returned `[6,-2,0,14]` from the saved default,
+`[]` from empty input, and `[8,-6,18]` from `[4,-3,9]`, with no VI errors in
+any variant.
+
+This test did not isolate LabVIEW's compiled-object cache, trace recompilation,
+or save the variants back to disk. It verifies execution and outputs on this
+sample, not that the tag is optional or that the longer list is safe for every
+VI and LabVIEW version.
+
 ### Resume checklist (new session)
 
 1. Read Parts 1, 5 and 6. Check `git status` and `git log --oneline -20`.
@@ -588,12 +615,10 @@ Nothing was saved back to disk.
    in a temp folder outside the repo, and never run the `sast` fixtures, which
    call `System Exec`.
 5. Next work, in priority order (see the tracker for detail):
-   a. a second, more complex LabVIEW sample (data space, subVIs, arrays) for the
-      block list, before any fix removes blocks;
-   b. check in LabVIEW whether a `false` source-only tag recompiles when the flag
-      is set (decides whether `set_vi_tag` must run for every source-only fix);
-   c. decide the fix model (Part 5) before implementing any `--fix`;
-   d. the lvpm swap on a branch of lvpm (not started; lvpm is not to be touched
+   a. check whether LabVIEW recompiles with a `false` source-only tag and the
+      flag set, using an isolated compiled-object cache;
+   b. decide the fix model (Part 5) before implementing any `--fix`;
+   c. the lvpm swap on a branch of lvpm (not started; lvpm is not to be touched
       from this repo).
 
 ### Environment
@@ -694,14 +719,14 @@ confirmed when picked up.
 - [x] `VITS` tag for `NI.LV.All.SourceOnly`: `OwnedRsrc::set_vi_tag`, measured
   on the fixtures (Part 2, `VITS`). Sets a `false` tag to `true` in place, which
   lvpm does not do (its `tag_source_only` returns early when the name exists).
-- [ ] Compiled-block list: lvpm's 23 blocks is the working choice (see
-  "Decisions taken after the migration"). One sample loads and runs with it, and
-  with labview-mcp's 7 (keeps `DFDS` and `TM80`). Test a more complex VI before
-  any fix removes blocks. The `VITS` tag removes nothing.
+- [x] Compare the two compiled-block lists on a complex VI. Both passed on
+  the array-doubling caller with a static subVI in LabVIEW 2024 (see "Complex
+  LabVIEW load test"). Keep lvpm's 23-block list as the working choice; the
+  `VITS` tag edit itself removes nothing.
 - [ ] Check in LabVIEW whether a VI with the source-only tag set to `false`
   recompiles when the separate-compiled-code flag is set, to settle whether the
-  tag must be changed as well as the flag. Not run yet: the load test above ran
-  variants that had the tag set to `true`, so it does not answer this.
+  tag must be changed as well as the flag. The stripped `false` variant ran,
+  but the test did not distinguish a fresh compile from cache reuse.
 - [x] MD5, `LIBN` joining, heap hash and salt recovery for `BDPW`
   (`lv-file-format/src/password_hash.rs`). Needed by every `LVSR` or
   block-diagram heap edit, so it is shared with `--fix`. Dependency added:
