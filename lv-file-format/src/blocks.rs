@@ -39,6 +39,28 @@ impl Lvsr {
         })
     }
 
+    /// Rewrites `viFlags2` (offset 8) in a raw `LVSR` payload.
+    ///
+    /// Every other byte, including any beyond the fixed fields, is left as it
+    /// was: dropping those bytes breaks the `BDPW` hash that covers the record
+    /// (decision 0050). The caller is responsible for recomputing that hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Malformed` if the payload is shorter than the fixed fields.
+    pub fn patch_vi_flags2(payload: &mut [u8], update: impl FnOnce(u32) -> u32) -> Result<()> {
+        patch_word(payload, 8, update)
+    }
+
+    /// Rewrites `instrState` (offset 24) in a raw `LVSR` payload, with the same
+    /// guarantees as [`Lvsr::patch_vi_flags2`].
+    pub fn patch_instrument_state(
+        payload: &mut [u8],
+        update: impl FnOnce(u32) -> u32,
+    ) -> Result<()> {
+        patch_word(payload, 24, update)
+    }
+
     /// Returns the raw packed version word stored at offset 0.
     pub fn version_word(&self) -> u32 {
         self.version_word
@@ -98,6 +120,16 @@ impl Lvsr {
     pub fn is_polymorphic(&self) -> bool {
         self.vi_type == POLYMORPHIC_VI_TYPE
     }
+}
+
+fn patch_word(payload: &mut [u8], offset: usize, update: impl FnOnce(u32) -> u32) -> Result<()> {
+    if payload.len() < 68 {
+        return Err(Error::malformed("truncated LVSR save record"));
+    }
+    let word = payload[offset..offset + 4].try_into().expect("four bytes");
+    let updated = update(u32::from_be_bytes(word));
+    payload[offset..offset + 4].copy_from_slice(&updated.to_be_bytes());
+    Ok(())
 }
 
 /// Decoded `BDPW` block-diagram password metadata without exposing raw hashes.
@@ -278,5 +310,21 @@ mod tests {
         for len in 0..dthp.len() {
             assert!(Dthp::parse(&dthp[..len]).is_err(), "DTHP prefix {len}");
         }
+    }
+
+    #[test]
+    fn patches_lvsr_words_without_touching_other_bytes() {
+        let mut payload = vec![0xAB; 75];
+        let original = payload.clone();
+        Lvsr::patch_vi_flags2(&mut payload, |flags| flags ^ 0x0F0F_0F0F).unwrap();
+        Lvsr::patch_instrument_state(&mut payload, |state| state ^ 0xFFFF_FFFF).unwrap();
+        for (offset, (after, before)) in payload.iter().zip(&original).enumerate() {
+            let patched = (8..12).contains(&offset) || (24..28).contains(&offset);
+            assert_eq!(after != before, patched, "byte {offset}");
+        }
+        let lvsr = Lvsr::parse(&payload).unwrap();
+        assert_eq!(lvsr.vi_flags2(), 0xABAB_ABAB ^ 0x0F0F_0F0F);
+        assert_eq!(lvsr.instrument_state(), 0xABAB_ABAB ^ 0xFFFF_FFFF);
+        assert!(Lvsr::patch_vi_flags2(&mut [0; 67], |flags| flags).is_err());
     }
 }

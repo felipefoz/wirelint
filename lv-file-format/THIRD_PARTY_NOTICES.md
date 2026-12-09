@@ -80,6 +80,11 @@ open items in decision 0050.
   `IUVI` basic, typed, and offset link layouts in `LVlinkinfo.py`, and the
   qualified-name and type-index encodings in `LVmisc.py`.
 - pylabview's `LVclasses.py` for the `PTH0` component format.
+- `OwnedRsrc::remove_blocks` and `add_block` rewrite the block-info list laid out
+  in pylabview's `LVrsrcontainer.py` and the pylabview wiki's `RSRC-Format.md`.
+  The rewrite is a Rust port, in this crate's types and error conventions, of the
+  algorithm of lvpm's `edit_blocks` (`src/linkfix.rs`, revision `911eed8`), used
+  under the MIT license reproduced below.
 - The list of link kinds without position-dependent padding (`NO_PAD_KINDS` in
   `links.rs`) is ported from lvpm's `NO_PADS` constant in `src/linkfix.rs`
   (MIT OR Apache-2.0, revision `911eed8`), where it was derived from
@@ -177,6 +182,34 @@ heap integer representation in `LVheap.py`. labview-mcp's
 `experiments/pylabview/FINDINGS.md` section 3 and
 `experiments/aixml-without-grpc/FINDINGS.md` describe symbolic terminal
 connections, fan-out, and structure boundaries. Tests use synthetic data.
+
+## lvpm license
+
+Applies to the ported `edit_blocks` algorithm and the `NO_PAD_KINDS` list.
+
+```text
+MIT License
+
+Copyright (c) 2026 the lvpm contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Rust dependencies
 

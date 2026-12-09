@@ -8,7 +8,7 @@
 - flate2 (1)
 - roxmltree (0.21)
 
-Generated: 2026-12-09 07:29:34 UTC  
+Generated: 2026-12-09 08:33:10 UTC  
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Table of Contents
@@ -219,6 +219,8 @@ Decoded header fields of an `LVSR` save record.
 ```rust
 impl Lvsr {
     pub fn parse(payload: &[u8]) -> Result<Self>;
+    pub fn patch_vi_flags2(payload: &mut [u8], update: impl Trait) -> Result<()>;
+    pub fn patch_instrument_state(payload: &mut [u8], update: impl Trait) -> Result<()>;
     pub fn version_word(&self) -> u32;
     pub fn version(&self) -> Result<Version>;
     pub fn exec_flags(&self) -> u32;
@@ -1356,6 +1358,8 @@ impl OwnedSection {
     pub fn index(&self) -> u32;
     pub fn data(&self) -> &[u8];
     pub fn set_data(&mut self, data: Vec<u8>);
+    pub fn decode(&self, coding: Coding) -> Result<Cow<'_, [u8]>>;
+    pub fn set_decoded(&mut self, coding: Coding, payload: &[u8]) -> Result<()>;
 }
 ```
 
@@ -1378,6 +1382,9 @@ impl OwnedRsrc {
     pub fn parse(bytes: &[u8]) -> Result<Self>;
     pub fn file_type(&self) -> FileType;
     pub fn sections(&self) -> &[OwnedSection];
+    pub fn lvsr(&self) -> Result<crate::Lvsr>;
+    pub fn remove_blocks(&mut self, idents: &[[u8; N]]) -> Result<usize>;
+    pub fn add_block(&mut self, ident: [u8; N], data: Vec<u8>) -> Result<()>;
     pub fn section(&self, ident: &[u8; N], index: u32) -> Option<&OwnedSection>;
     pub fn section_mut(&mut self, ident: &[u8; N], index: u32) -> Option<&mut OwnedSection>;
     pub fn write(&self) -> Result<Vec<u8>>;

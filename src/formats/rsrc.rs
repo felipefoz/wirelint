@@ -1254,6 +1254,7 @@ mod tests {
             .join("fixtures");
         let files = crate::scan::discover_files(&root, &[]).unwrap();
         let mut checked = 0usize;
+        let mut blocks_removed = 0usize;
         for path in files {
             let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
                 continue;
@@ -1337,8 +1338,55 @@ mod tests {
                     );
                 }
             }
+            // Block-list edits as an editing tool performs them, on a real file:
+            // drop blocks (stand-ins for compiled code), add one, and check that
+            // everything else survives and the result parses again.
+            let removable = [*b"VICD", *b"DFDS", *b"TM80"];
+            let mut edited = lv_file_format::OwnedRsrc::parse(&bytes).unwrap();
+            let removed = edited
+                .remove_blocks(&removable)
+                .unwrap_or_else(|error| panic!("{}: remove_blocks: {error}", path.display()));
+            edited
+                .add_block(*b"ZZZZ", vec![1, 2, 3])
+                .unwrap_or_else(|error| panic!("{}: add_block: {error}", path.display()));
+            let edited_bytes = edited.write().unwrap();
+            let reparsed = lv_file_format::Rsrc::parse(&edited_bytes)
+                .unwrap_or_else(|error| panic!("{}: edited file: {error}", path.display()));
+            let expected = original_sections
+                .iter()
+                .filter(|(ident, _, _)| !removable.contains(ident))
+                .count();
+            blocks_removed += removed;
+            assert_eq!(
+                original_sections.len() - expected,
+                removed,
+                "{}",
+                path.display()
+            );
+            for (ident, index, data) in &original_sections {
+                let found = reparsed.section(ident, *index).unwrap();
+                if removable.contains(ident) {
+                    assert!(found.is_none(), "{} kept {ident:?}", path.display());
+                } else {
+                    assert_eq!(
+                        found.map(|section| section.raw_data()),
+                        Some(data.as_slice()),
+                        "{} changed {ident:?}",
+                        path.display()
+                    );
+                }
+            }
+            assert_eq!(
+                reparsed
+                    .single_section(b"ZZZZ")
+                    .unwrap()
+                    .unwrap()
+                    .raw_data(),
+                [1, 2, 3]
+            );
             checked += 1;
         }
         assert!(checked > 0, "expected real binary fixtures");
+        assert!(blocks_removed > 0, "no fixture held a removable block");
     }
 }

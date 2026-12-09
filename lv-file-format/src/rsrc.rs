@@ -600,29 +600,34 @@ impl<'a> SectionRef<'a> {
 
     /// Decodes the section payload according to `coding`.
     pub fn decode(&self, coding: Coding) -> Result<Cow<'a, [u8]>> {
-        match coding {
-            Coding::Raw => Ok(Cow::Borrowed(self.raw)),
-            Coding::Zlib => {
-                let expected = number(self.raw, 0)?;
-                if expected > self.max_inflated_bytes {
-                    return Err(Error::limit("inflated section exceeds size limit"));
-                }
-                let compressed = self
-                    .raw
-                    .get(4..)
-                    .ok_or_else(|| Error::malformed("truncated zlib section"))?;
-                let mut decoder = ZlibDecoder::new(compressed);
-                let mut decoded = Vec::new();
-                decoder
-                    .by_ref()
-                    .take((expected as u64) + 1)
-                    .read_to_end(&mut decoded)
-                    .map_err(|_| Error::malformed("invalid zlib section data"))?;
-                if decoded.len() != expected || decoder.total_in() as usize != compressed.len() {
-                    return Err(Error::malformed("inconsistent zlib section length"));
-                }
-                Ok(Cow::Owned(decoded))
+        decode_payload(self.raw, coding, self.max_inflated_bytes)
+    }
+}
+
+/// Applies `coding` to a section's stored bytes, refusing to inflate more than
+/// `max_inflated_bytes` and requiring the declared length to match exactly.
+fn decode_payload(raw: &[u8], coding: Coding, max_inflated_bytes: usize) -> Result<Cow<'_, [u8]>> {
+    match coding {
+        Coding::Raw => Ok(Cow::Borrowed(raw)),
+        Coding::Zlib => {
+            let expected = number(raw, 0)?;
+            if expected > max_inflated_bytes {
+                return Err(Error::limit("inflated section exceeds size limit"));
             }
+            let compressed = raw
+                .get(4..)
+                .ok_or_else(|| Error::malformed("truncated zlib section"))?;
+            let mut decoder = ZlibDecoder::new(compressed);
+            let mut decoded = Vec::new();
+            decoder
+                .by_ref()
+                .take((expected as u64) + 1)
+                .read_to_end(&mut decoded)
+                .map_err(|_| Error::malformed("invalid zlib section data"))?;
+            if decoded.len() != expected || decoder.total_in() as usize != compressed.len() {
+                return Err(Error::malformed("inconsistent zlib section length"));
+            }
+            Ok(Cow::Owned(decoded))
         }
     }
 }
@@ -656,6 +661,30 @@ impl OwnedSection {
     pub fn set_data(&mut self, data: Vec<u8>) {
         self.data = data;
     }
+
+    /// Returns the payload with `coding` removed, bounded by the default
+    /// [`Limits::max_inflated_bytes`].
+    ///
+    /// # Errors
+    ///
+    /// `Limit` if the declared inflated size is too large; `Malformed` if the
+    /// zlib stream is invalid or does not match its declared length.
+    pub fn decode(&self, coding: Coding) -> Result<Cow<'_, [u8]>> {
+        decode_payload(&self.data, coding, DEFAULT_MAX_INFLATED_BYTES)
+    }
+
+    /// Replaces the payload with `payload` stored under `coding`.
+    ///
+    /// Re-encoding changes the stored bytes even when `payload` is unchanged
+    /// (LabVIEW compresses at zlib level 9 and this crate does not), so only
+    /// call this for sections that are really edited.
+    pub fn set_decoded(&mut self, coding: Coding, payload: &[u8]) -> Result<()> {
+        self.data = match coding {
+            Coding::Raw => payload.to_vec(),
+            Coding::Zlib => encode_zlib(payload)?,
+        };
+        Ok(())
+    }
 }
 
 /// An owned, writable RSRC format-3 container that preserves untouched sections
@@ -683,6 +712,174 @@ impl OwnedRsrc {
     /// Returns all sections in file data order.
     pub fn sections(&self) -> &[OwnedSection] {
         &self.sections
+    }
+
+    /// Reads the `LVSR` save record from section 0 of the `LVSR` block.
+    ///
+    /// Reflects edits made through [`OwnedRsrc::section_mut`].
+    pub fn lvsr(&self) -> Result<crate::Lvsr> {
+        let section = self
+            .section(b"LVSR", 0)
+            .ok_or_else(|| Error::malformed("missing LVSR save record"))?;
+        crate::Lvsr::parse(section.data())
+    }
+
+    /// Removes every section of the blocks named in `idents` and rebuilds the
+    /// block-info list, returning how many sections were removed.
+    ///
+    /// Identifiers that are not present are ignored; if nothing is removed the
+    /// container is left untouched and still writes back byte for byte.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Malformed` when the block list is not laid out contiguously as
+    /// this crate writes it, or when a section of a removed block carries a
+    /// name, because the names list is kept as is and would be left dangling.
+    pub fn remove_blocks(&mut self, idents: &[[u8; 4]]) -> Result<usize> {
+        self.edit_block_list(idents, None)
+    }
+
+    /// Appends a block holding one unnamed section (index 0) and rebuilds the
+    /// block-info list. Its data is written with the other sections by
+    /// [`OwnedRsrc::write`].
+    ///
+    /// # Errors
+    ///
+    /// Returns `Malformed` if the block already exists or the block list is not
+    /// laid out contiguously.
+    pub fn add_block(&mut self, ident: [u8; 4], data: Vec<u8>) -> Result<()> {
+        self.edit_block_list(&[], Some((ident, data)))?;
+        Ok(())
+    }
+
+    /// Drops and adds whole blocks, rewriting the block list and the offsets of
+    /// the section-start fields that moved.
+    ///
+    /// The list is `u32 count-1`, `count` 12-byte block headers (`ident`,
+    /// `u32 sections-1`, `u32 offset`), then every 20-byte section start in block
+    /// order; the section-names list that follows is kept. This is a port of the
+    /// algorithm of lvpm's `edit_blocks`, used under its MIT license (see
+    /// `THIRD_PARTY_NOTICES.md`).
+    fn edit_block_list(
+        &mut self,
+        drop: &[[u8; 4]],
+        add: Option<([u8; 4], Vec<u8>)>,
+    ) -> Result<usize> {
+        let old = &self.info;
+        let base = number(old, 12)?
+            .checked_sub(32)
+            .ok_or_else(|| Error::malformed("RSRC block list overlaps the header copy"))?;
+        let list_end = number(old, 16)?
+            .checked_sub(32)
+            .ok_or_else(|| Error::malformed("RSRC block list size is too small"))?;
+        let block_count = number(old, base)?
+            .checked_add(1)
+            .ok_or_else(|| Error::malformed("RSRC block count overflow"))?;
+        let mut expect = block_count
+            .checked_mul(12)
+            .and_then(|size| size.checked_add(4))
+            .ok_or_else(|| Error::malformed("RSRC block table size overflow"))?;
+        let mut kept: Vec<([u8; 4], Vec<usize>)> = Vec::new();
+        let mut dropped = 0usize;
+        for block in 0..block_count {
+            let header = base + 4 + 12 * block;
+            let ident: [u8; 4] = slice(old, header, 4)?.try_into().expect("four bytes");
+            let section_count = number(old, header + 4)?
+                .checked_add(1)
+                .ok_or_else(|| Error::malformed("RSRC section count overflow"))?;
+            if number(old, header + 8)? != expect {
+                return Err(Error::malformed("RSRC block list is not contiguous"));
+            }
+            let starts: Vec<usize> = (0..section_count).map(|j| base + expect + 20 * j).collect();
+            expect = section_count
+                .checked_mul(20)
+                .and_then(|size| size.checked_add(expect))
+                .ok_or_else(|| Error::malformed("RSRC section table size overflow"))?;
+            if drop.contains(&ident) {
+                for &start in &starts {
+                    if number(old, start + 4)? != u32::MAX as usize {
+                        return Err(Error::malformed("a section of a removed block is named"));
+                    }
+                }
+                dropped += section_count;
+            } else {
+                kept.push((ident, starts));
+            }
+        }
+        if base + expect != list_end || list_end > old.len() {
+            return Err(Error::malformed(
+                "RSRC block list size does not match its contents",
+            ));
+        }
+        if dropped == 0 && add.is_none() {
+            return Ok(0);
+        }
+        if let Some((ident, _)) = &add
+            && kept.iter().any(|(existing, _)| existing == ident)
+        {
+            return Err(Error::malformed("RSRC block already exists"));
+        }
+
+        let blocks = kept.len() + usize::from(add.is_some());
+        if blocks == 0 {
+            return Err(Error::malformed(
+                "RSRC container requires at least one block",
+            ));
+        }
+        let mut list = u32::try_from(blocks - 1)
+            .map_err(|_| Error::limit("RSRC block count exceeds u32"))?
+            .to_be_bytes()
+            .to_vec();
+        let mut section_offset = 4 + 12 * blocks;
+        for (ident, starts) in &kept {
+            list.extend_from_slice(ident);
+            list.extend_from_slice(&((starts.len() - 1) as u32).to_be_bytes());
+            list.extend_from_slice(&(section_offset as u32).to_be_bytes());
+            section_offset += 20 * starts.len();
+        }
+        if let Some((ident, _)) = &add {
+            list.extend_from_slice(ident);
+            list.extend_from_slice(&0u32.to_be_bytes());
+            list.extend_from_slice(&(section_offset as u32).to_be_bytes());
+        }
+        let mut moved = std::collections::HashMap::new();
+        for (_, starts) in &kept {
+            for &start in starts {
+                moved.insert(start + 12, base + list.len() + 12);
+                list.extend_from_slice(slice(old, start, 20)?);
+            }
+        }
+        let added_field = base + list.len() + 12;
+        if add.is_some() {
+            // Index 0, no name; the data offset is filled in by `write_repacked`.
+            list.extend_from_slice(&[0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
+            list.extend_from_slice(&[0; 12]);
+        }
+        let mut info = old[..base].to_vec();
+        info.extend_from_slice(&list);
+        info.extend_from_slice(&old[list_end..]);
+        let new_end = u32::try_from(32 + base + list.len())
+            .map_err(|_| Error::limit("RSRC block list exceeds u32"))?;
+        info[16..20].copy_from_slice(&new_end.to_be_bytes());
+
+        self.sections
+            .retain(|section| !drop.contains(&section.ident));
+        for section in &mut self.sections {
+            section.off_field = *moved
+                .get(&section.off_field)
+                .ok_or_else(|| Error::malformed("RSRC section start is not in the block list"))?;
+        }
+        if let Some((ident, data)) = add {
+            self.sections.push(OwnedSection {
+                ident,
+                index: 0,
+                off_field: added_field,
+                data,
+            });
+        }
+        self.info = info;
+        self.original = None;
+        Ok(dropped)
     }
 
     /// Finds the first section matching `(ident, index)`.
@@ -1024,6 +1221,157 @@ mod tests {
                 .raw_data(),
             b"a much longer replacement description"
         );
+    }
+
+    fn three_block_container() -> Vec<u8> {
+        RsrcBuilder::new(FileType::Vi)
+            .add_section(*b"LVSR", 0, vec![0x24; 68])
+            .add_section(*b"VICD", 0, vec![1, 2, 3])
+            .add_section(*b"VICD", 1, vec![4, 5])
+            .add_section(*b"STRG", 0, b"keep".to_vec())
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn removing_blocks_keeps_the_rest_and_a_no_op_keeps_the_bytes() {
+        let bytes = three_block_container();
+        let mut owned = OwnedRsrc::parse(&bytes).unwrap();
+        assert_eq!(owned.remove_blocks(&[*b"NONE"]).unwrap(), 0);
+        assert_eq!(owned.write().unwrap(), bytes, "a no-op must not repack");
+
+        assert_eq!(owned.remove_blocks(&[*b"VICD"]).unwrap(), 2);
+        let written = owned.write().unwrap();
+        let reparsed = Rsrc::parse_with_options(
+            &written,
+            ParseOptions {
+                strict: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(reparsed.block(b"VICD").unwrap().is_none());
+        assert_eq!(
+            reparsed
+                .single_section(b"STRG")
+                .unwrap()
+                .unwrap()
+                .raw_data(),
+            b"keep"
+        );
+        assert_eq!(
+            reparsed
+                .single_section(b"LVSR")
+                .unwrap()
+                .unwrap()
+                .raw_data(),
+            [0x24; 68]
+        );
+    }
+
+    #[test]
+    fn adding_a_block_survives_further_edits_and_rejects_duplicates() {
+        let bytes = three_block_container();
+        let mut owned = OwnedRsrc::parse(&bytes).unwrap();
+        owned.add_block(*b"VITS", vec![7; 6]).unwrap();
+        assert!(owned.add_block(*b"VITS", Vec::new()).is_err());
+        assert!(owned.add_block(*b"STRG", Vec::new()).is_err());
+        owned
+            .section_mut(b"STRG", 0)
+            .unwrap()
+            .set_data(b"longer text".to_vec());
+        owned.remove_blocks(&[*b"VICD"]).unwrap();
+        let written = owned.write().unwrap();
+        let reparsed = Rsrc::parse(&written).unwrap();
+        assert_eq!(
+            reparsed
+                .single_section(b"VITS")
+                .unwrap()
+                .unwrap()
+                .raw_data(),
+            [7; 6]
+        );
+        assert_eq!(
+            reparsed
+                .single_section(b"STRG")
+                .unwrap()
+                .unwrap()
+                .raw_data(),
+            b"longer text"
+        );
+        // The result can be edited again: its section-start fields are tracked.
+        let mut again = OwnedRsrc::parse(&owned.write().unwrap()).unwrap();
+        again.remove_blocks(&[*b"VITS"]).unwrap();
+        assert!(
+            Rsrc::parse(&again.write().unwrap())
+                .unwrap()
+                .block(b"VITS")
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn refuses_to_remove_every_block_or_a_block_with_named_sections() {
+        let bytes = three_block_container();
+        let mut owned = OwnedRsrc::parse(&bytes).unwrap();
+        assert!(
+            owned
+                .remove_blocks(&[*b"LVSR", *b"VICD", *b"STRG"])
+                .is_err()
+        );
+
+        // Give the first VICD section a name offset in the block-info list.
+        let info_offset = u32::from_be_bytes(bytes[16..20].try_into().unwrap()) as usize;
+        let table = info_offset + 52;
+        let first_vicd_start = table + 4 + 12 * 3 + 20;
+        let mut named = bytes.clone();
+        named[first_vicd_start + 4..first_vicd_start + 8].copy_from_slice(&0u32.to_be_bytes());
+        let mut owned = OwnedRsrc::parse(&named).unwrap();
+        assert!(owned.remove_blocks(&[*b"VICD"]).is_err());
+        assert_eq!(owned.remove_blocks(&[*b"STRG"]).unwrap(), 1);
+    }
+
+    #[test]
+    fn block_edits_never_panic_on_a_corrupted_block_info_list() {
+        let bytes = three_block_container();
+        let info_offset = u32::from_be_bytes(bytes[16..20].try_into().unwrap()) as usize;
+        for position in info_offset..bytes.len() {
+            for value in [0x00, 0x01, 0x7f, 0xff] {
+                let mut corrupted = bytes.clone();
+                corrupted[position] = value;
+                let Ok(mut owned) = OwnedRsrc::parse(&corrupted) else {
+                    continue;
+                };
+                let _ = owned.remove_blocks(&[*b"VICD"]);
+                let _ = owned.add_block(*b"VITS", vec![0]);
+                let _ = owned.write();
+            }
+        }
+    }
+
+    #[test]
+    fn owned_sections_decode_and_re_encode_coded_payloads() {
+        let heap = b"heap bytes ".repeat(20);
+        let bytes = RsrcBuilder::new(FileType::Vi)
+            .add_section(*b"LVSR", 0, vec![0; 68])
+            .add_section(*b"BDHb", 0, encode_zlib(&heap).unwrap())
+            .build()
+            .unwrap();
+        let mut owned = OwnedRsrc::parse(&bytes).unwrap();
+        let section = owned.section_mut(b"BDHb", 0).unwrap();
+        assert_eq!(section.decode(Coding::Zlib).unwrap().as_ref(), heap);
+        assert_eq!(
+            section.decode(Coding::Raw).unwrap().len(),
+            section.data().len()
+        );
+
+        let edited = [heap.as_slice(), b"+edit"].concat();
+        section.set_decoded(Coding::Zlib, &edited).unwrap();
+        assert_eq!(section.decode(Coding::Zlib).unwrap().as_ref(), edited);
+        section.set_decoded(Coding::Raw, b"plain").unwrap();
+        assert_eq!(section.data(), b"plain");
+        assert!(section.decode(Coding::Zlib).is_err());
     }
 
     #[test]

@@ -8,7 +8,7 @@
 - flate2 (1)
 - roxmltree (0.21)
 
-Generated: 2026-12-09 07:29:34 UTC  
+Generated: 2026-12-09 08:33:10 UTC  
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Core Documentation
