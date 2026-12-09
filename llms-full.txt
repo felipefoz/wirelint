@@ -7,15 +7,15 @@
 **License:** MIT
 **Repository:** https://github.com/felipefoz/wire-lint
 **Dependencies:**
-- flate2 (1)
+- serde_yaml_ng (0.10)
 - serde (1) [features: derive]
 - sha2 (0.10)
+- flate2 (1)
 - serde_json (1)
-- serde_yaml_ng (0.10)
-- clap (4.6.7) [features: derive]
 - lv-file-format
+- clap (4.6.7) [features: derive]
 
-Generated: 2026-12-08 20:27:40 UTC<br>
+Generated: 2026-12-09 08:47:44 UTC  
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Table of Contents

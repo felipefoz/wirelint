@@ -10,6 +10,15 @@ description = "Shared LabVIEW file-format primitives"
 name = "lv_file_format"
 path = "src/lib.rs"
 
+[features]
+# BDPW hash recomputation (`password_hash`). On by default so the crate's own
+# tests cover it; a consumer that only reads files can turn it off.
+default = ["md5"]
+md5 = ["dep:md-5"]
+
 [dependencies]
 flate2 = "1"
+# MD5 for the BDPW integrity hashes. RustCrypto `md-5` 0.10 shares the `digest`
+# 0.10 that `sha2` already brings in, so it adds no second digest version.
+md-5 = { version = "0.10", optional = true }
 roxmltree = "0.21"

@@ -73,6 +73,15 @@ were consulted on 2026-11-18 alongside pylabview.
 Which of these bits are authoritative is not settled for every flag; see the
 open items in decision 0050.
 
+The `BDPW` hash recomputation (`password_hash.rs`) follows pylabview's `BDPW`
+class in `LVblock.py` (`recalculateHash1`, `recalculateHash2`, `scanForHashSalt`),
+its `LIBN` block, and the `getContentHash` methods of its heap blocks. The
+bounded salt search and the refusal of files whose hashes do not verify follow
+lvpm's `separate_compiled_code`, `find_salt` and `heap_hash` in `src/linkfix.rs`
+(MIT OR Apache-2.0, revision `911eed8`), reimplemented here; the lvpm license is
+reproduced below. The formulas were checked against LabVIEW 24.0 files saved by
+LabVIEW (decision 0050, Part 2).
+
 ## Link sections and flattened paths
 
 - pylabview's [`LVlinkinfo.py`](https://github.com/mefistotelis/pylabview/blob/master/pylabview/LVlinkinfo.py)
@@ -185,7 +194,8 @@ connections, fan-out, and structure boundaries. Tests use synthetic data.
 
 ## lvpm license
 
-Applies to the ported `edit_blocks` algorithm and the `NO_PAD_KINDS` list.
+Applies to the ported `edit_blocks` algorithm, the `NO_PAD_KINDS` list, and the
+`BDPW` salt search and verification flow.
 
 ```text
 MIT License
@@ -213,6 +223,7 @@ SOFTWARE.
 
 ## Rust dependencies
 
-The crate uses `flate2` for zlib coding and `roxmltree` for XML parsing. Each
+The crate uses `flate2` for zlib coding, `roxmltree` for XML parsing, and, behind
+the default-on `md5` feature, `md-5` (RustCrypto) for the `BDPW` hashes. Each
 dependency retains its own license; versions are recorded in the workspace
 `Cargo.lock`.

@@ -6,6 +6,8 @@ mod default_data;
 mod error;
 pub mod heap;
 pub mod links;
+#[cfg(feature = "md5")]
+pub mod password_hash;
 mod path;
 mod rsrc;
 pub mod vctp;

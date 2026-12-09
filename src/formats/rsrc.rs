@@ -1255,6 +1255,8 @@ mod tests {
         let files = crate::scan::discover_files(&root, &[]).unwrap();
         let mut checked = 0usize;
         let mut blocks_removed = 0usize;
+        let mut password_blocks = 0usize;
+        let mut stale_hash_2 = 0usize;
         for path in files {
             let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
                 continue;
@@ -1384,9 +1386,50 @@ mod tests {
                     .raw_data(),
                 [1, 2, 3]
             );
+            // BDPW integrity hashes: the stored values of a LabVIEW-saved file must
+            // verify against the documented formulas, and recomputing them after
+            // an LVSR edit must verify again on the written file. One fixture had
+            // its heap text edited outside LabVIEW (decision 0050), which leaves
+            // `hash_2` stale; it must be refused, not repaired.
+            let mut original = lv_file_format::OwnedRsrc::parse(&bytes).unwrap();
+            let verified = original.verify_password_hashes();
+            if path.ends_with("suppressed-control-command.vi") {
+                assert!(
+                    matches!(&verified, Err(lv_file_format::Error::Malformed(message))
+                        if message.contains("hash_2")),
+                    "{}: {verified:?}",
+                    path.display()
+                );
+                stale_hash_2 += 1;
+            } else if let Some(salt) =
+                verified.unwrap_or_else(|error| panic!("{}: BDPW: {error}", path.display()))
+            {
+                password_blocks += 1;
+                let before = original.section(b"BDPW", 0).unwrap().data().to_vec();
+                let mut record = original.section(b"LVSR", 0).unwrap().data().to_vec();
+                lv_file_format::Lvsr::patch_vi_flags2(&mut record, |flags| flags ^ (1 << 10))
+                    .unwrap();
+                original.section_mut(b"LVSR", 0).unwrap().set_data(record);
+                original.refresh_password_hashes(&salt).unwrap();
+                let after = original.section(b"BDPW", 0).unwrap().data().to_vec();
+                assert_eq!(after[..16], before[..16], "{} password", path.display());
+                assert_ne!(after[16..32], before[16..32], "{} hash_1", path.display());
+                let written = original.write().unwrap();
+                let reread = lv_file_format::OwnedRsrc::parse(&written).unwrap();
+                assert_eq!(
+                    reread
+                        .verify_password_hashes()
+                        .unwrap_or_else(|error| panic!("{}: after edit: {error}", path.display())),
+                    Some(salt),
+                    "{}",
+                    path.display()
+                );
+            }
             checked += 1;
         }
         assert!(checked > 0, "expected real binary fixtures");
         assert!(blocks_removed > 0, "no fixture held a removable block");
+        assert!(password_blocks > 0, "no fixture held a BDPW block");
+        assert_eq!(stale_hash_2, 1, "the known stale fixture was not seen");
     }
 }

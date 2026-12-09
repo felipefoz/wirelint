@@ -35,7 +35,7 @@ eula = false
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
 flate2 = "1"
-lv-file-format = { path = "lv-file-format" }
+lv-file-format = { path = "lv-file-format", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml_ng = "0.10"
@@ -45,3 +45,7 @@ sha2 = "0.10"
 [profile.dist]
 inherits = "release"
 lto = "thin"
+
+[dev-dependencies]
+# Real-fixture tests check the BDPW hash formulas against LabVIEW-saved files.
+lv-file-format = { path = "lv-file-format", features = ["md5"] }
