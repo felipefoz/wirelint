@@ -195,6 +195,22 @@ LabVIEW loads, which I did not reproduce.
   unsalted case is **measured** by lvpm only.
 - Both projects refuse to rewrite a file whose stored hashes do not verify
   against the computed ones; a fix must do the same and never guess.
+- **Measured here (2026-12-09)** with `OwnedRsrc::verify_password_hashes`: both
+  formulas and the salt search hold on 49 of the 50 `BDPW` blocks in WireLint's
+  LabVIEW 24.0 fixtures (salts such as (2, 0, 0); one file has none). The
+  remaining file, `suppressed-control-command.vi`, verifies `hash_1` but not
+  `hash_2`. Its version before commit `147aede` verifies both, and the commit
+  grew it by seven bytes while renaming the directive text, so its heap was edited
+  outside LabVIEW and `hash_2` was left stale. Tools that edit a heap without
+  recomputing `hash_2` exist in this repository's own history; a stale file is
+  refused, and whether a caller may repair one is WireLint's policy, not the
+  crate's.
+- Cost: a valid file verifies in about 72 microseconds. A hash that never
+  verifies is refused after about 4.9 seconds in a release build, because the
+  search exhausts 256 counts of each kind (about 16.7 million MD5 computations);
+  a debug build is roughly thirty times slower. Deriving the counts from the
+  connector pane (`CPC2`, then the function descriptors) would avoid the search
+  and is not implemented.
 - Later chunks beyond `hash_2` are not understood. lvpm recomputes the hashes
   when it flips the source-only flag, which is why the crate needs MD5 (Part 5).
 
@@ -318,13 +334,14 @@ over every real binary fixture in WireLint's tests. lvpm itself was not touched.
 | Parse and write a link list (`LinkSection`) | `LinkSection::parse(.., LinkParseMode::Tolerant)`, `write`; unknown tails are guarded by `NO_PAD_KINDS` |
 | Build or edit a path (`Pth`) | `Pth` with public fields, `parse`, `write` |
 | Set a flag in `LVSR` and keep its extra bytes | `Lvsr::patch_vi_flags2`, `patch_instrument_state` |
+| Keep `BDPW` consistent with an `LVSR` or heap edit | `verify_password_hashes()` before, `refresh_password_hashes(&salt)` after (feature `md5`) |
 | Drop compiled blocks, add a block (`edit_blocks`) | `OwnedRsrc::remove_blocks`, `add_block` |
 | Verify the result before replacing a file | `Rsrc::parse_with_options` with `strict: true`, then compare sections |
 
 Not yet available, and needed before lvpm or `--fix` can finish the same jobs:
-`BDPW` hash recomputation (MD5, salt recovery), `VITS` tag insertion, per-kind
-class-API and .NET link tails, `VILSPathRef` access, and the lvpm-specific path
-and tree logic, which is policy and stays in lvpm. The API takes `&[u8; 4]`
+`VITS` tag insertion, per-kind class-API and .NET link tails, `VILSPathRef`
+access, and the lvpm-specific path and tree logic, which is policy and stays in
+lvpm. The API takes `&[u8; 4]`
 identifiers and returns `Result<_, Error>`; `Error` implements
 `std::error::Error`, so it works with `anyhow`.
 
@@ -366,7 +383,7 @@ force a redesign. It does not commit WireLint to any fix.
 | Typed setters for `LVSR` flags that keep bytes beyond the nominal record size | Missing; `Lvsr` is read-only |
 | Zlib-coded sections re-encoded (`BDHb`, `VCTP`, ...) | `encode_zlib` exists; coded-section edit helper missing |
 | Heap edits | Missing. Prefer same-size in-place patches of a known field to a general heap writer: labview-mcp's heap writer failed on one of 1,941 files |
-| `BDPW` `hash_1`/`hash_2` recomputation with salt recovery (Part 2) | Missing. **Required for every `LVSR` edit and every block-diagram heap edit**, not only source-only, so MD5 is not an optional extra for `--fix`. Needs terminal counts from `VCTP`/`CPC2` and a bounded salt search |
+| `BDPW` `hash_1`/`hash_2` recomputation with salt recovery (Part 2) | Done: `OwnedRsrc::verify_password_hashes` before an edit, `refresh_password_hashes` after, behind the default-on `md5` feature. **Required for every `LVSR` edit and every block-diagram heap edit.** Salt comes from a bounded search; deriving it from `VCTP`/`CPC2` is not implemented |
 | Block-list edits: drop whole blocks, add a block, rebuild the block-info list | Missing (`OwnedRsrc` edits section data only); lvpm's `edit_blocks` is the model |
 | `VITS` tag insertion (`NI.LV.All.SourceOnly`) | Missing; layout depends on version (sized variants from 15.0, measured by lvpm) |
 | Unknown-kind link tails that moved when a section changed size | The crate's `Raw` write copies them verbatim; lvpm refuses unless the shift is a multiple of 4 or the kind is known not to pad (`NO_PADS`) |
@@ -562,11 +579,20 @@ confirmed when picked up.
   refusal in the caller.
 - [ ] `VITS` tag insertion for `NI.LV.All.SourceOnly` and the compiled-block
   list (23 blocks), after the two lists in Part 2 are reconciled.
-- [ ] MD5, `LIBN` joining, heap hash and salt recovery for `BDPW` (Part 2). Not
-  optional: every `LVSR` or block-diagram heap edit needs it, so it is shared
-  with `--fix`. Adding an MD5 implementation is a new dependency; the project
-  already depends on `sha2`, which does not provide MD5, so a small MD5 crate
-  behind a crate feature is the likely choice and needs justifying when added.
+- [x] MD5, `LIBN` joining, heap hash and salt recovery for `BDPW`
+  (`lv-file-format/src/password_hash.rs`). Needed by every `LVSR` or
+  block-diagram heap edit, so it is shared with `--fix`. Dependency added:
+  `md-5` 0.10 (RustCrypto), optional behind the crate feature `md5`, enabled by
+  default so the crate's tests run it. It was chosen over writing MD5 by hand
+  (security-adjacent code to maintain) and over `md-5` 0.11 (which would bring a
+  second `digest` version next to the 0.10 that `sha2` already uses). WireLint
+  depends on the crate with `default-features = false`, so the binary does not
+  link it until `--fix` needs it; a dev-dependency enables it for the
+  real-fixture tests. Verified on real files (Part 2).
+- [ ] Derive the salt from the connector pane (`CPC2`, function descriptor
+  terminal counts by kind) so a refused file does not cost the full search.
+- [ ] Decide, for `--fix`, what to do with a file whose `hash_2` is stale (one
+  exists in the fixtures); the crate refuses it.
 
 **Packaging and notices (original next step 2)**
 
@@ -640,8 +666,7 @@ confirmed when picked up.
   (re-parse, compare untouched sections, re-run the rule).
 - [ ] Measure side effects against a real LabVIEW load for each candidate fix
   (hashes, compiled code); until then no fix is classified safe.
-- [ ] Optional MD5 feature for `BDPW` and heap hashes (shared with the lvpm
-  validation).
+- [x] `BDPW` hash recomputation (see the lvpm validation group).
 - [ ] Same-size heap field patch, and a source-preserving XML edit based on
   `roxmltree` ranges (confirm they exist in 0.21 before relying on them).
 
