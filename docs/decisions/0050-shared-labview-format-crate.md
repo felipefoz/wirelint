@@ -481,42 +481,140 @@ fix model, not before.
 
 ## Part 6: Handoff
 
-### Status
-- The crate name (`lv-file-format`), MIT license, workspace split, layering,
-  strictness, losslessness, source policy, and inclusion of XML format readers
-  are decided. Whether lvpm adopts the crate before or after publication is
-  open.
-- The workspace crate now contains bounded byte primitives, typed errors, the
-  five-component version decoder, PTH0/PTH1/PTH2 parsing and writing, the
-  `roxmltree`-backed LabVIEW XML document reader (`XmlDocument`, `XmlKind`),
-  the borrowed/owned RSRC format-3 container (`Rsrc`, `OwnedRsrc`,
-  `RsrcBuilder`, zlib section coding, lossless round-trip writing), typed
-  block decoders (`Lvsr`, `Bdpw`, `Dthp`, `Vctp`, `STRG`, `CONP`), the
-  version-b heap walker, extractors, and structural `DiagramGraph`, and link
-  sections (`LinkSection`, `LinkBlock`, strict `IUVI`/`VILB` decoding, opt-in
-  tolerant boundary scanning, and lossless writing) with typed accessors on
-  `Rsrc`. WireLint keeps `FileFacts` assembly (`FactOptions`), dataflow
-  analysis, and `#wirelint-ignore` suppression directives. CI now runs tests
-  and Clippy with `--workspace`.
-- WireLint uses the shared graph and path-kind types directly. The shared
-  crate's flattened-default reader reports individual malformed, unsupported,
-  or over-limit controls alongside successfully decoded values. WireLint
-  retains decision 0030's policy of skipping those controls. Its remaining
-  format modules assemble analysis facts or apply WireLint policy, and the
-  `VILB` owner lookup uses the typed link API in tolerant mode. Format tests that depend on WireLint's fixture
-  corpus remain in WireLint. The shared crate has a format-reference summary;
-  the root notices retain the detailed research. The crate includes its MIT
-  license in its own package.
+### Status (as of commit `9dd5f98`, 2026-12-09)
+
+Decided and unchanged: the crate name (`lv-file-format`), MIT license, the
+workspace split, layering, strictness, losslessness, source policy, and the
+inclusion of XML format readers. Whether lvpm adopts the crate before or after
+publication is open.
+
+Implemented in `lv-file-format` (all with tests):
+- Primitives and errors: bounded `Reader`/`Writer`, typed `Error`
+  (`Malformed`, `Unsupported`, `Limit`), five-component `Version`.
+- Paths: `Pth` for PTH0/PTH1/PTH2, parse and write.
+- XML: `XmlDocument`, `XmlKind` (roxmltree).
+- Container: `Rsrc` (borrowed), `OwnedRsrc` (editable), `RsrcBuilder`, zlib
+  coding (`encode_zlib`, `OwnedSection::decode`/`set_decoded`), lossless write,
+  `write_repacked`, `remove_blocks`, `add_block`, `lvsr()`.
+- Block decoders: `Lvsr` (reads, plus `patch_vi_flags2` and
+  `patch_instrument_state`), `Bdpw`, `Dthp`, `Vctp`, `STRG`, `CONP`.
+- `BDPW` integrity: `verify_password_hashes()` and
+  `refresh_password_hashes(&salt)` in `password_hash.rs`, behind the default
+  feature `md5`.
+- VI tags: `OwnedRsrc::set_vi_tag(SOURCE_ONLY_TAG, value)` in `vi_tags.rs`.
+- Heap: version-b walker, `DiagramGraph`, extractors, default-data reader.
+- Links: `LinkSection` strict and tolerant parse, lossless write, `NO_PAD_KINDS`
+  guard against uneven shifts of raw tails, `Writer::position`.
+
+WireLint uses the crate for all format reads. The `VILB` owner lookup uses the
+typed link API in tolerant mode (`4b9f55f`). `read_pth0` and the raw byte scan
+are gone. WireLint depends on the crate with `default-features = false`; a
+dev-dependency enables `md5` for the real-fixture tests. CI and the release
+gate run `--workspace` tests and Clippy (`3c79ae8`). Format notices live in
+`lv-file-format/THIRD_PARTY_NOTICES.md`, with a rule-level table in the root
+file. The crate has its own `llms.txt` pair (`cargo llms-txt --path
+lv-file-format`, recorded as an amendment to decision 0047).
+
+Verification in place:
+- Every `tests/fixtures` binary round-trips byte for byte; the block-edit
+  pass removes and adds blocks on each one; `BDPW` verifies on 49 of 50 blocks
+  (one stale `hash_2`, refused); the `VITS` tag is checked on all 53 fixtures,
+  and 44 of them also have the tag stripped and re-added to reproduce the block.
+- Lint and security output on `tests/fixtures` is identical to the baseline
+  recorded before the migration (0 analysis errors).
+- Full suite: `cargo test --workspace` passes (crate, WireLint, CLI).
+
+### Decisions taken after the migration (2026-12-09)
+
+- **Compiled-block list: lvpm's 23-block list is the working choice.** lvpm's
+  list is measured (97 VIPM packages: present in embedded VIs, in at most 0.1%
+  of separate ones). The labview-mcp claim that `DFDS` and `TM80` must stay is
+  not backed by a measurement we could reproduce. A LabVIEW load test on one
+  sample passes with either list (see "LabVIEW load test" below). Revisit when
+  a more complex sample is tested.
+- **Source-only tag with the value `false`: `set_vi_tag` changes it to `true`.**
+  lvpm's `tag_source_only` returns early when the name exists, so it would keep
+  `false`. Our behaviour was run in LabVIEW 2024 on the flipped variant and on
+  the original `false` variant: both open and run. Whether LabVIEW then
+  recompiles a VI whose tag was `false` has not been tested; it is the open
+  question below.
+- **Refusal stays in the caller.** The crate refuses unverifiable `BDPW`
+  hashes and unrecognised `VITS` layouts, and parses old flag widths. lvpm's
+  pre-10.0 refusal and its measured compiler crash belong to the fix layer
+  (Part 5), not to the crate.
+
+### LabVIEW load test (2026-12-09, LabVIEW 2024 24.3.7f7)
+
+Sample: `tests/fixtures/quality/separate-compiled-code/embedded.vi` (version
+24.0, compiled code embedded, tag `false`). Its diagram is an echo: `Notes` is
+copied to `Echo`, with no side effects, so running it is safe.
+
+Variants, built with the public API only:
+1. control: unchanged;
+2. set `viFlags2` bit 10 (`Lvsr::patch_vi_flags2`), refreshing `BDPW` with the
+   salt verified before the edit;
+3. = 2, plus `set_vi_tag(SOURCE_ONLY_TAG, true)`;
+4. = 3, plus `remove_blocks(VICD)`;
+5. = 3, plus the 7 blocks labview-mcp lists (`VICD GCDI NUID SUID BNID CNST LPIN`);
+6. = 3, plus lvpm's 23 blocks.
+
+Result: all six open (`lvai_open_file`) and run to the end
+(`lvai_run_vi_as_top_level`) with `Echo` equal to the input. The offline audit
+(`lvai_audit_files`) reports `compiled-code` errors only on variants 1 and 2,
+as expected, since they still carry `VICD`.
+
+Limits of this result: one trivial VI, one LabVIEW version. A run does not
+show the VI was loaded from source rather than from leftover compiled code.
+Nothing was saved back to disk.
+
+### Resume checklist (new session)
+
+1. Read Parts 1, 5 and 6. Check `git status` and `git log --oneline -20`.
+2. Validation for Rust changes, in this order: `cargo fmt --check`;
+   `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+   `cargo run -- lint tests/fixtures --verbose --fail-on none` and the same for
+   `security`, compared with the baseline and checked for 0 analysis errors;
+   `cargo test -p lv-file-format` while iterating; `cargo test --workspace`
+   last. The CLI suite takes about ten minutes, so run it in the background.
+3. Regenerate the LLM context after Rust changes: `cargo llms-txt --path
+   lv-file-format` for the crate, and `cargo llms-txt` for the root package.
+   The root pair has not been regenerated since the migration, because its
+   output differed only in ordering and timestamp; regenerate it when the root
+   package changes, and revert the noise if nothing else moved.
+4. LabVIEW load tests use the MCP server, not `LabVIEWCLI`: `RunVI` from
+   LabVIEW CLI failed with error 1031 on the untouched control, so its result is
+   not evidence. Tools: `lvai_ensure_labview`, `lvai_audit_files`,
+   `lvai_open_file`, `lvai_describe_vi`, `lvai_run_vi_as_top_level`. Work on copies
+   in a temp folder outside the repo, and never run the `sast` fixtures, which
+   call `System Exec`.
+5. Next work, in priority order (see the tracker for detail):
+   a. a second, more complex LabVIEW sample (data space, subVIs, arrays) for the
+      block list, before any fix removes blocks;
+   b. check in LabVIEW whether a `false` source-only tag recompiles when the flag
+      is set (decides whether `set_vi_tag` must run for every source-only fix);
+   c. decide the fix model (Part 5) before implementing any `--fix`;
+   d. the lvpm swap on a branch of lvpm (not started; lvpm is not to be touched
+      from this repo).
 
 ### Environment
-- Reference repositories are in `.reference-repos/` (untracked), at the
-  revisions in Part 3. Follow the pull instruction in `AGENTS.md` before new
-  research. `rea-labview-file-format` cannot be pulled.
-- Reference code and fixtures are research aids, never dependencies.
+- MCP server for LabVIEW: `labview` in the user config
+  (`C:\Users\Z004BWZF\.claude.json`, top-level `mcpServers`), launching
+  `C:/Users/Z004BWZF/.copilot/LabVIEWMCP/v3.6.3/bin/LabVIEWMCP.exe` directly.
+  The launcher `C:\Users\Z004BWZF\.copilot\Start-LabVIEWMCP.ps1` was the first
+  attempt; it opened extra console windows and took longer than the connection
+  timeout. The version directory changes with updates. The server's source is
+  at `C:\git\external\labview-mcp`.
+- Reference repositories are in `.reference-repos/` (untracked). Revisions at
+  the time of writing: `pylabview` `bc31b96`, `lvpm` `911eed8`, `pylavi`
+  `55acb23`, `labview-mcp` `1debbf9` (pulled 2026-12-09; Part 3 cites the older
+  `b74355c`). Follow the
+  pull instruction in `AGENTS.md` before new research. `rea-labview-file-format`
+  cannot be pulled. Reference code and fixtures are research aids, never
+  dependencies.
 
 ### Progress tracker
 
-Last reviewed at commit `4b9f55f`. Tick an item when it lands and name the
+Last reviewed at commit `9dd5f98`. Tick an item when it lands and name the
 commit; add new items at the end of their group. Items marked *(review)* come
 from a code review of the migration, not from the original plan, and should be
 confirmed when picked up.
@@ -596,12 +694,14 @@ confirmed when picked up.
 - [x] `VITS` tag for `NI.LV.All.SourceOnly`: `OwnedRsrc::set_vi_tag`, measured
   on the fixtures (Part 2, `VITS`). Sets a `false` tag to `true` in place, which
   lvpm does not do (its `tag_source_only` returns early when the name exists).
-- [ ] Reconcile the compiled-block list (lvpm's 23 blocks against labview-mcp's 7,
-  which keeps `DFDS` and `TM80`) before any fix removes blocks. This is
-  independent of the `VITS` tag, which removes nothing.
+- [ ] Compiled-block list: lvpm's 23 blocks is the working choice (see
+  "Decisions taken after the migration"). One sample loads and runs with it, and
+  with labview-mcp's 7 (keeps `DFDS` and `TM80`). Test a more complex VI before
+  any fix removes blocks. The `VITS` tag removes nothing.
 - [ ] Check in LabVIEW whether a VI with the source-only tag set to `false`
   recompiles when the separate-compiled-code flag is set, to settle whether the
-  tag must be changed as well as the flag.
+  tag must be changed as well as the flag. Not run yet: the load test above ran
+  variants that had the tag set to `true`, so it does not answer this.
 - [x] MD5, `LIBN` joining, heap hash and salt recovery for `BDPW`
   (`lv-file-format/src/password_hash.rs`). Needed by every `LVSR` or
   block-diagram heap edit, so it is shared with `--fix`. Dependency added:
@@ -705,7 +805,8 @@ confirmed when picked up.
 - [ ] `PTH1`/`PTH2` UTF-8 handling and the join rule for relative paths.
 - [ ] Whether `instrState` bit 29 or `execFlags` bit 12 is the saved-breakpoint
   indicator, ideally by saving a VI with and without a breakpoint in LabVIEW.
-- [ ] Reconcile lvpm's 23-block and labview-mcp's 7-block compiled-code lists.
+- [ ] Compiled-code block list: lvpm's 23 blocks is the working choice; labview-mcp's
+  7-block list is unconfirmed (tracker, "Compiled-block list").
 - [ ] The version stage and build split, against real files, because the rejected
   source disagrees with pylabview.
 - [ ] Pylavi's container asserts (data offset 32, metadata directly after data) are
