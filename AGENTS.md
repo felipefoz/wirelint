@@ -10,6 +10,7 @@ documentation.
 - Keep changes focused and follow existing Rust style.
 - Add concise module-level documentation and function doc comments that explain purpose, contracts, relevant errors, and invariants without restating obvious code.
 - Avoid adding dependencies unless they are needed; explain why when you do.
+- Keep a module's unit tests in that same source file, in an inline `#[cfg(test)] mod tests { ... }` block, as the codebase already does throughout. Do not split tests out into a sibling `tests.rs` file or `tests/` directory next to the module they test, and do not otherwise split a file's content into a same-named sibling directory (e.g. turning `foo.rs` into `foo.rs` plus a `foo/` directory) unless the module is genuinely large enough to need submodules and that split already exists in the surrounding code.
 
 ## Rules, tests, and fixtures
 
