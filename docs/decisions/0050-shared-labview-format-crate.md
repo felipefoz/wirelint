@@ -171,14 +171,32 @@ LabVIEW loads, which I did not reproduce.
 
 ### `BDPW` (password)
 
-- A sequence of 16-byte chunks; chunk 0 is the unsalted MD5 of the password, and
-  an empty password is `d41d8cd98f00b204e9800998ecf8427e`. Later chunks are
-  not understood. pylabview's `BDPW` has `hash_1`, and `hash_2` from 8.0, with a
-  salt tied to the connector pane's flat type id. (pylavi **reported**;
-  pylabview `LVblock.py:4293` located, layout not re-read.)
-- lvpm recomputes the `BDPW` hashes and a heap hash when it flips the
-  source-only flag, using a bounded salt search (`SALT_LIMIT`). That is why the
-  crate has an optional MD5 feature.
+- Layout: `password_md5` (16 bytes), `hash_1` (16), and from LabVIEW 8.0 `hash_2`
+  (16). Chunk 0 is the unsalted MD5 of the password, and an empty password is
+  `d41d8cd98f00b204e9800998ecf8427e`. **read** (pylabview `LVblock.py:4293`,
+  `hasHash2`; lvpm `linkfix.rs`; labview-mcp located only).
+- `hash_1 = MD5(password_md5 + LIBN + LVSR + salt)`, where `LIBN` is the library
+  names joined with `:` (empty if the block is absent) and `LVSR` is the whole
+  raw save record, including bytes beyond its nominal size. **read** (pylabview
+  `recalculateHash1`; lvpm `separate_compiled_code` computes the same value).
+  **Consequence: any edit to `LVSR` invalidates `hash_1` on a file with a
+  `BDPW` block.**
+- `hash_2 = MD5(hash_1 + MD5(heap content))`, where the heap is `BDHc`, `BDHb` or
+  `BDHP`, and `MD5("")` when there is no block-diagram heap. **read** (pylabview
+  `recalculateHash2`). lvpm hashes the inflated heap without its 4-byte length
+  prefix. **Consequence: any edit to the block-diagram heap invalidates
+  `hash_2`.** The tags and the compiled-code blocks are not covered (lvpm).
+- Salt: three little-endian `u32` terminal counts (number, string, path) of the
+  connector pane's function type descriptor, found through `CPC2`, else by
+  scanning the function descriptors from the last; pylabview falls back to a
+  brute-force scan of all three counts and treats files before 12.0 as unsalted.
+  lvpm instead searches counts up to 256 each by increasing sum and also accepts
+  an empty salt, which it measured on LabVIEW 10.0 files. **read**; the 10.0
+  unsalted case is **measured** by lvpm only.
+- Both projects refuse to rewrite a file whose stored hashes do not verify
+  against the computed ones; a fix must do the same and never guess.
+- Later chunks beyond `hash_2` are not understood. lvpm recomputes the hashes
+  when it flips the source-only flag, which is why the crate needs MD5 (Part 5).
 
 ### Paths
 
@@ -322,7 +340,10 @@ force a redesign. It does not commit WireLint to any fix.
 | Typed setters for `LVSR` flags that keep bytes beyond the nominal record size | Missing; `Lvsr` is read-only |
 | Zlib-coded sections re-encoded (`BDHb`, `VCTP`, ...) | `encode_zlib` exists; coded-section edit helper missing |
 | Heap edits | Missing. Prefer same-size in-place patches of a known field to a general heap writer: labview-mcp's heap writer failed on one of 1,941 files |
-| `BDPW` and heap hash recomputation (needed for source-only and some password changes) | Missing; optional MD5 feature planned |
+| `BDPW` `hash_1`/`hash_2` recomputation with salt recovery (Part 2) | Missing. **Required for every `LVSR` edit and every block-diagram heap edit**, not only source-only, so MD5 is not an optional extra for `--fix`. Needs terminal counts from `VCTP`/`CPC2` and a bounded salt search |
+| Block-list edits: drop whole blocks, add a block, rebuild the block-info list | Missing (`OwnedRsrc` edits section data only); lvpm's `edit_blocks` is the model |
+| `VITS` tag insertion (`NI.LV.All.SourceOnly`) | Missing; layout depends on version (sized variants from 15.0, measured by lvpm) |
+| Unknown-kind link tails that moved when a section changed size | The crate's `Raw` write copies them verbatim; lvpm refuses unless the shift is a multiple of 4 or the kind is known not to pad (`NO_PADS`) |
 | XML source-preserving edits (`.lvlib`, `.lvclass`, `.lvproj`) | Missing. `roxmltree` exposes byte ranges for nodes and attributes (to confirm for 0.21), so a range-based patch may avoid adding `quick-xml` |
 
 ### Requirements
@@ -337,10 +358,12 @@ force a redesign. It does not commit WireLint to any fix.
    compared (raw bytes, or decompressed contents for coded sections), and
    WireLint re-runs the rule to confirm the finding is gone.
 3. **Integrity side effects are part of the edit, not the caller's problem.**
-   lvpm measured that setting the source-only flag alone is not enough; it also
-   adds a VI tag, removes compiled blocks and recomputes `BDPW` and heap hashes.
-   Each fixable change needs its own list of side effects, measured against a
-   real LabVIEW load.
+   `BDPW` `hash_1` covers `LVSR` and `hash_2` covers the block-diagram heap
+   (Part 2), so an edit to either must recompute them, and must first verify
+   that the stored hashes match, refusing the file otherwise. lvpm measured that
+   setting the source-only flag needs more still: a VI tag and removal of the
+   compiled blocks. Each fixable change needs its own list of side effects,
+   measured against a real LabVIEW load.
 4. **No fix is "safe" until LabVIEW loads the result.** There is no LabVIEW in CI.
    Until a fix has a recorded load test (as labview-mcp did for its patches), it
    is at best an unsafe fix behind explicit opt-in, previewed by default.
@@ -351,7 +374,16 @@ force a redesign. It does not commit WireLint to any fix.
    and rename it over the original, keep the original untouched on any
    verification failure, and accept that LabVIEW may hold the file open (Windows
    locks, source-control state). This follows
-   [decision 0002](0002-windows-linux-compatibility.md).
+   [decision 0002](0002-windows-linux-compatibility.md). lvpm's `fix_vi` and
+   `write_replacement` are a working precedent (read): edit a trial copy so a
+   half-applied change is never written, write a uniquely named temporary file
+   with `sync_all`, rename it over the original, remove it on failure, and offer
+   a dry run.
+7. **Version gates are measured, not assumed.** lvpm refuses link edits before
+   LabVIEW 8.6 (its own policy, not the format's) and before 10.0, because
+   rewriting the links of a LabVIEW 9 VI sent LabVIEW 2026's compiler into
+   endless recursion on project load (measured by lvpm, 2026-10). A fix needs
+   a recorded minimum version and must leave older files untouched.
 
 ### Candidate fixes, by how much write support each needs
 
@@ -360,19 +392,20 @@ Part 2, including its open items.
 
 | Rule | Possible fix | Needs | Concern |
 |---|---|---|---|
-| `auto-error-handling` | Set `viFlags2` bit 29 | `Lvsr` setter | Whether any hash or compiled-code state depends on it is unmeasured |
-| `debugging-status` | Clear `instrState` bit 9 | `Lvsr` setter | Compiled code may assume debugging; unmeasured |
-| `no-breakpoints` | Clear breakpoints | `Lvsr` setter and likely a heap edit | Bit 29 versus `execFlags` bit 12 is an open item |
-| `password-set` | Remove the password | `BDPW` rewrite, hashes | Needs the password to be correct; may be undesirable to automate |
-| `separate-compiled-code` | Mark source-only | Heap tag, block removal, `BDPW` and heap hashes | The most invasive; two conflicting block lists (Part 2) |
-| `terminal-style` | Flip `objFlags` bit 26 | Same-size heap patch | The bit meaning is the project's own finding |
+| `auto-error-handling` | Set `viFlags2` bit 29 | `Lvsr` setter, `BDPW` `hash_1`/`hash_2` | Whether compiled code depends on the flag is unmeasured |
+| `debugging-status` | Clear `instrState` bit 9 | `Lvsr` setter, `BDPW` hashes | Compiled code may assume debugging; unmeasured |
+| `no-breakpoints` | Clear breakpoints | `Lvsr` setter, a heap edit, `BDPW` hashes | Bit 29 versus `execFlags` bit 12 is an open item |
+| `password-set` | Remove the password | `BDPW` rewrite | Setting chunk 0 to the empty-password MD5 is not the same as a LabVIEW-made unlock; may be undesirable to automate |
+| `separate-compiled-code` | Mark source-only | `VITS` tag, block removal, `BDPW` hashes (lvpm does exactly this) | The most invasive; two conflicting compiled-block lists (Part 2) |
+| `terminal-style` | Flip `objFlags` bit 26 | Same-size heap patch, `BDPW` `hash_2` | The bit meaning is the project's own finding |
 | `orphaned-vi` | Add the VI to its library | XML edit of the `.lvlib` | Changes a different file than the finding's |
 | `file-description` | None | n/a | Needs text a tool cannot invent |
 | `connector-pane-pattern`, SAST rules | None | n/a | Not mechanically fixable |
 
-The first useful milestone is therefore the `Lvsr` setter plus the lossless gate
-and verification pass, because it supports the cheapest candidates and exercises
-the whole pipeline. It should be implemented together with a decision on the
+No candidate avoids the `BDPW` recomputation, so the first useful milestone is
+the `Lvsr` setter together with MD5, salt recovery, the lossless gate and the
+verification pass. It supports the cheapest candidates and exercises the whole
+pipeline. It should be implemented together with a decision on the
 fix model, not before.
 
 ### Alternatives
@@ -470,12 +503,37 @@ confirmed when picked up.
 **lvpm validation (original next step 1)**
 
 - [ ] Swap lvpm's `Rsrc`, `Pth` and `LinkSection` for the crate on a branch and
-  run its `linkfix` tests.
-- [ ] Add the writer knowledge lvpm needs: per-kind link decoders beyond
-  `IUVI` and `VILB`, class-API, .NET and `VILSPathRef` tail reflow, the
-  `NO_PADS` list, class-link tails from version 16 and the class-parents list
-  from version 20, `TCPI` records, and an `edit_blocks` equivalent.
-- [ ] Add the optional MD5 feature for `BDPW` and heap hash recomputation.
+  run its `linkfix` tests. lvpm is a separate project, so this is done in a
+  checkout of it, not in `.reference-repos/`. A read of `src/linkfix.rs`
+  (revision `911eed8`) found the two link designs nearly identical (same
+  grammar, same tolerant boundary scan, raw tails); the gaps are below.
+- [x] Guard raw link tails (`NO_PAD_KINDS`, `Writer::position`): `Raw` tails now
+  refuse to move by a non-multiple of four unless the kind is known to hold no
+  position-dependent padding. Before this, `LinkSection::write` copied them
+  verbatim and could silently corrupt a section whose earlier objects changed
+  size. The kind list is ported from lvpm's `NO_PADS` and attributed in the
+  crate notices.
+- [ ] Block-list edits (`edit_blocks`): drop blocks, add a block, rebuild the
+  block-info list; refuse tables that are not contiguous or that name sections
+  in dropped blocks.
+- [ ] Class-API tail reflow (every `*PI` kind, `DyOM`, `PNOM`): API cache,
+  ancestor list from version 16, class-parents list from version 20, offset
+  list on heap-side lists, trailing byte on `DRPI`; `TCPI` records.
+- [ ] .NET (`DNDA`, `DNVA`) tail reflow and `VILSPathRef` get/set for `IUVI`,
+  `TDCC`, `PUPV` and `SVVI`.
+- [ ] Qualified-name limit: lvpm accepts 64 parts, the crate 128; the record's
+  Part 4 names 64. Reconcile.
+- [ ] Reconcile policy differences found in lvpm: it refuses files before 8.6
+  and rewrites only from 10.0 (a measured compiler crash on a LabVIEW 9 VI);
+  the crate parses older flag widths. Keep the crate permissive and put the
+  refusal in the caller.
+- [ ] `VITS` tag insertion for `NI.LV.All.SourceOnly` and the compiled-block
+  list (23 blocks), after the two lists in Part 2 are reconciled.
+- [ ] MD5, `LIBN` joining, heap hash and salt recovery for `BDPW` (Part 2). Not
+  optional: every `LVSR` or block-diagram heap edit needs it, so it is shared
+  with `--fix`. Adding an MD5 implementation is a new dependency; the project
+  already depends on `sha2`, which does not provide MD5, so a small MD5 crate
+  behind a crate feature is the likely choice and needs justifying when added.
 
 **Packaging and notices (original next step 2)**
 
