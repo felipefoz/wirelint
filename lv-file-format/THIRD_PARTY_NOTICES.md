@@ -89,6 +89,12 @@ LabVIEW (decision 0050, Part 2).
   `IUVI` basic, typed, and offset link layouts in `LVlinkinfo.py`, and the
   qualified-name and type-index encodings in `LVmisc.py`.
 - pylabview's `LVclasses.py` for the `PTH0` component format.
+- The `VITS` tag layout (`src/vi_tags.rs`): a `u32` count, `u32`-length names,
+  and per-variant length words from LabVIEW 15.0. pylabview's `VITS` class in
+  `LVblock.py` describes the layout, and lvpm's `tag_source_only` in
+  `src/linkfix.rs` (MIT OR Apache-2.0, revision `911eed8`) measured the version
+  split and the source-only tag's value bytes. The `false` encoding was read from
+  the project's own fixture `separate-compiled-code/embedded.vi`.
 - `OwnedRsrc::remove_blocks` and `add_block` rewrite the block-info list laid out
   in pylabview's `LVrsrcontainer.py` and the pylabview wiki's `RSRC-Format.md`.
   The rewrite is a Rust port, in this crate's types and error conventions, of the

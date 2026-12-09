@@ -223,6 +223,21 @@ LabVIEW loads, which I did not reproduce.
 | A relative path starts from the VI's own folder with a leading empty component, and each further empty component goes up one level (lvpm). labview-mcp states relative paths are relative to the file and that WireLint drops empty components. **Checked:** WireLint keeps empty components and turns each into `..` (`rsrc.rs:628`, `read_vilb_path`). A crate-level test should pin the join rule. | read |
 | Absolute paths start with a drive letter or a `<vilib>`-style token component. | read (lvpm) |
 
+### `VITS` (VI tags)
+
+| Fact | Evidence |
+|---|---|
+| `u32` tag count, then per tag a `u32`-length string name and a variant. The count and the length fields are big-endian. | read (pylabview `VITS` class, `LVblock.py`; lvpm `tag_source_only`) |
+| From LabVIEW 15.0 each variant is preceded by its own `u32` length; earlier files have none. Layout is taken from the first tag, or from the version when the block is empty. | measured (lvpm: 88 of 88 tagged 15.0 VIs sized, 1763 of 1763 13.0/14.0 VIs unsized) |
+| `NI.LV.All.SourceOnly` holds a Boolean. Its variant is the `LVSR` version word, then a 17-byte record whose value is the byte at index 12: `01` true, `00` false. | measured (lvpm for `true`; **`false` read from `separate-compiled-code/embedded.vi`**, the only fixture whose tag is false, which confirms the layout for both values) |
+| Of WireLint's 53 binary fixtures, 51 hold the tag as true and 2 as false. In 44 of the true ones the tag is the first entry with a sized variant; stripping it and re-adding it reproduces the block byte for byte. | measured (WireLint's `round_trips_every_real_binary_fixture_losslessly`) |
+| lvpm's `tag_source_only` returns early when the name is present, whatever its value, so a file whose tag is false keeps it false. Whether LabVIEW then recompiles such a VI was not tested. | read (lvpm); **open** |
+
+`OwnedRsrc::set_vi_tag(SOURCE_ONLY_TAG, value)` inserts a missing tag first,
+changes only the value byte of an existing tag, and leaves a matching tag
+alone. It refuses a name that occurs with a layout it does not recognize. The
+`false` encoding is measured from one file only.
+
 ### Link sections (`LIvi`, `LIbd`, `LIfp`, `LIds`)
 
 | Fact | Evidence |
@@ -335,11 +350,12 @@ over every real binary fixture in WireLint's tests. lvpm itself was not touched.
 | Build or edit a path (`Pth`) | `Pth` with public fields, `parse`, `write` |
 | Set a flag in `LVSR` and keep its extra bytes | `Lvsr::patch_vi_flags2`, `patch_instrument_state` |
 | Keep `BDPW` consistent with an `LVSR` or heap edit | `verify_password_hashes()` before, `refresh_password_hashes(&salt)` after (feature `md5`) |
+| Set the source-only VI tag (lvpm `tag_source_only`) | `OwnedRsrc::set_vi_tag(SOURCE_ONLY_TAG, true)`; creates `VITS` when absent |
 | Drop compiled blocks, add a block (`edit_blocks`) | `OwnedRsrc::remove_blocks`, `add_block` |
 | Verify the result before replacing a file | `Rsrc::parse_with_options` with `strict: true`, then compare sections |
 
 Not yet available, and needed before lvpm or `--fix` can finish the same jobs:
-`VITS` tag insertion, per-kind class-API and .NET link tails, `VILSPathRef`
+per-kind class-API and .NET link tails, `VILSPathRef`
 access, and the lvpm-specific path and tree logic, which is policy and stays in
 lvpm. The API takes `&[u8; 4]`
 identifiers and returns `Result<_, Error>`; `Error` implements
@@ -385,7 +401,7 @@ force a redesign. It does not commit WireLint to any fix.
 | Heap edits | Missing. Prefer same-size in-place patches of a known field to a general heap writer: labview-mcp's heap writer failed on one of 1,941 files |
 | `BDPW` `hash_1`/`hash_2` recomputation with salt recovery (Part 2) | Done: `OwnedRsrc::verify_password_hashes` before an edit, `refresh_password_hashes` after, behind the default-on `md5` feature. **Required for every `LVSR` edit and every block-diagram heap edit.** Salt comes from a bounded search; deriving it from `VCTP`/`CPC2` is not implemented |
 | Block-list edits: drop whole blocks, add a block, rebuild the block-info list | Missing (`OwnedRsrc` edits section data only); lvpm's `edit_blocks` is the model |
-| `VITS` tag insertion (`NI.LV.All.SourceOnly`) | Missing; layout depends on version (sized variants from 15.0, measured by lvpm) |
+| `VITS` tag insertion (`NI.LV.All.SourceOnly`) | Done: `OwnedRsrc::set_vi_tag` (layout in Part 2) |
 | Unknown-kind link tails that moved when a section changed size | The crate's `Raw` write copies them verbatim; lvpm refuses unless the shift is a multiple of 4 or the kind is known not to pad (`NO_PADS`) |
 | XML source-preserving edits (`.lvlib`, `.lvclass`, `.lvproj`) | Missing. `roxmltree` exposes byte ranges for nodes and attributes (to confirm for 0.21), so a range-based patch may avoid adding `quick-xml` |
 
@@ -577,8 +593,15 @@ confirmed when picked up.
   and rewrites only from 10.0 (a measured compiler crash on a LabVIEW 9 VI);
   the crate parses older flag widths. Keep the crate permissive and put the
   refusal in the caller.
-- [ ] `VITS` tag insertion for `NI.LV.All.SourceOnly` and the compiled-block
-  list (23 blocks), after the two lists in Part 2 are reconciled.
+- [x] `VITS` tag for `NI.LV.All.SourceOnly`: `OwnedRsrc::set_vi_tag`, measured
+  on the fixtures (Part 2, `VITS`). Sets a `false` tag to `true` in place, which
+  lvpm does not do (its `tag_source_only` returns early when the name exists).
+- [ ] Reconcile the compiled-block list (lvpm's 23 blocks against labview-mcp's 7,
+  which keeps `DFDS` and `TM80`) before any fix removes blocks. This is
+  independent of the `VITS` tag, which removes nothing.
+- [ ] Check in LabVIEW whether a VI with the source-only tag set to `false`
+  recompiles when the separate-compiled-code flag is set, to settle whether the
+  tag must be changed as well as the flag.
 - [x] MD5, `LIBN` joining, heap hash and salt recovery for `BDPW`
   (`lv-file-format/src/password_hash.rs`). Needed by every `LVSR` or
   block-diagram heap edit, so it is shared with `--fix`. Dependency added:
