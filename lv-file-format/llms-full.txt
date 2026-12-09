@@ -5,14 +5,14 @@
 **Version:** 0.1.0
 **License:** MIT
 **Dependencies:**
+- flate2 (1)
 - md-5 (0.10)
 - roxmltree (0.21)
-- flate2 (1)
 **Features:**
 - default: [md5]
 - md5: [dep:md-5]
 
-Generated: 2026-12-09 08:47:42 UTC  
+Generated: 2026-12-09 09:19:00 UTC  
 Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 ## Table of Contents
@@ -126,6 +126,7 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 - pub use rsrc::{BlockRef, Coding, FileType, Limits, OwnedRsrc, OwnedSection, ParseOptions, Rsrc, RsrcBuilder, SectionRef, encode_zlib}
 - pub use vctp::Vctp
 - pub use version::Version
+- pub use vi_tags::SOURCE_ONLY_TAG
 - pub use xml::{XmlDocument, XmlKind}
 
 ### src\links.rs
@@ -189,6 +190,11 @@ Created by: [cargo-llms-txt](https://github.com/masinc/cargo-llms-txt)
 
 - pub struct Version
 - impl Version
+
+### src\vi_tags.rs
+
+- pub const SOURCE_ONLY_TAG
+- impl OwnedRsrc
 
 ### src\xml.rs
 
@@ -1018,6 +1024,13 @@ pub use version::Version;
 ```
 
 
+### vi_tags::SOURCE_ONLY_TAG
+
+```rust
+pub use vi_tags::SOURCE_ONLY_TAG;
+```
+
+
 ### xml::{XmlDocument, XmlKind}
 
 ```rust
@@ -1558,6 +1571,26 @@ The five components encoded in a LabVIEW version word.
 ```rust
 impl Version {
     pub fn from_word(word: u32) -> Result<Self>;
+}
+```
+
+
+
+## src\vi_tags.rs
+
+### SOURCE_ONLY_TAG
+
+```rust
+pub const SOURCE_ONLY_TAG: &[u8]
+```
+
+The VI tag that "separate compiled code from source file" is stored in.
+
+### impl OwnedRsrc
+
+```rust
+impl OwnedRsrc {
+    pub fn set_vi_tag(&mut self, name: &[u8], value: bool) -> Result<bool>;
 }
 ```
 

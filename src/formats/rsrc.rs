@@ -1256,6 +1256,9 @@ mod tests {
         let mut checked = 0usize;
         let mut blocks_removed = 0usize;
         let mut password_blocks = 0usize;
+        let mut source_only_true = 0usize;
+        let mut source_only_false = 0usize;
+        let mut source_only_reinserted = 0usize;
         let mut stale_hash_2 = 0usize;
         for path in files {
             let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
@@ -1386,6 +1389,54 @@ mod tests {
                     .raw_data(),
                 [1, 2, 3]
             );
+            // VITS source-only tag (decision 0050, Part 2). Every fixture holds the
+            // tag, true in most and false in `embedded.vi`, so this is the real-file
+            // test of both encodings. A false tag is set true and cleared again, which
+            // must restore the block. A true tag is stripped and re-added, which must
+            // give back the block when the tag was first.
+            let tag = lv_file_format::SOURCE_ONLY_TAG;
+            let original_vits = lv_file_format::OwnedRsrc::parse(&bytes)
+                .unwrap()
+                .section(b"VITS", 0)
+                .unwrap()
+                .data()
+                .to_vec();
+            let mut tagged = lv_file_format::OwnedRsrc::parse(&bytes).unwrap();
+            let held_true = !tagged
+                .set_vi_tag(tag, true)
+                .unwrap_or_else(|error| panic!("{}: VITS tag: {error}", path.display()));
+            if held_true {
+                source_only_true += 1;
+                // Name length, name, variant length (version word and 17-byte record).
+                let entry_length = 4 + tag.len() + 4 + 4 + 17;
+                let first_and_sized = original_vits.get(4..8) == Some(&[0, 0, 0, 20][..])
+                    && original_vits.get(8..8 + tag.len()) == Some(tag)
+                    && original_vits.get(8 + tag.len()..12 + tag.len()) == Some(&[0, 0, 0, 21][..]);
+                if first_and_sized {
+                    let count = u32::from_be_bytes(original_vits[..4].try_into().unwrap());
+                    let mut stripped = (count - 1).to_be_bytes().to_vec();
+                    stripped.extend_from_slice(&original_vits[4 + entry_length..]);
+                    let mut rsrc = lv_file_format::OwnedRsrc::parse(&bytes).unwrap();
+                    rsrc.section_mut(b"VITS", 0).unwrap().set_data(stripped);
+                    assert!(rsrc.set_vi_tag(tag, true).unwrap(), "{}", path.display());
+                    assert_eq!(
+                        rsrc.section(b"VITS", 0).unwrap().data(),
+                        original_vits.as_slice(),
+                        "{} reinserted tag differs",
+                        path.display()
+                    );
+                    source_only_reinserted += 1;
+                }
+            } else {
+                source_only_false += 1;
+                assert!(tagged.set_vi_tag(tag, false).unwrap(), "{}", path.display());
+                assert_eq!(
+                    tagged.section(b"VITS", 0).unwrap().data(),
+                    original_vits.as_slice(),
+                    "{} clearing the tag did not restore the block",
+                    path.display()
+                );
+            }
             // BDPW integrity hashes: the stored values of a LabVIEW-saved file must
             // verify against the documented formulas, and recomputing them after
             // an LVSR edit must verify again on the written file. One fixture had
@@ -1430,6 +1481,18 @@ mod tests {
         assert!(checked > 0, "expected real binary fixtures");
         assert!(blocks_removed > 0, "no fixture held a removable block");
         assert!(password_blocks > 0, "no fixture held a BDPW block");
+        assert!(
+            source_only_true > 0,
+            "no fixture held the source-only tag as true"
+        );
+        assert!(
+            source_only_false > 0,
+            "no fixture held the source-only tag as false"
+        );
+        assert!(
+            source_only_reinserted > 0,
+            "no fixture could strip and re-add the tag"
+        );
         assert_eq!(stale_hash_2, 1, "the known stale fixture was not seen");
     }
 }

@@ -12,6 +12,7 @@ mod path;
 mod rsrc;
 pub mod vctp;
 mod version;
+mod vi_tags;
 mod xml;
 
 pub use blocks::{
@@ -34,4 +35,5 @@ pub use rsrc::{
 };
 pub use vctp::Vctp;
 pub use version::Version;
+pub use vi_tags::SOURCE_ONLY_TAG;
 pub use xml::{XmlDocument, XmlKind};
