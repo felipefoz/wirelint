@@ -15,6 +15,36 @@ GitHub's repository file view shows HTML source rather than running the page.
 Use the deployed GitHub Pages URL for online viewing, or open the downloaded
 file locally.
 
+## Implementation coverage
+
+The atlas documents selected contracts of the current crate implementation.
+It is not a complete specification of every file accepted by LabVIEW.
+
+| Area | Documented coverage | Remaining limits |
+|---|---|---|
+| RSRC container | Header, block and section directory entries, coding, validation and writing/preservation notes | Not every information-region field is mapped |
+| `LVSR`, `BDPW`, `STRG` | Selected metadata offsets, flags, hash chunks, optional hash verification/refresh notes and description strings | Historical layouts are partial; the pre-4.0 string-list layout is not drawn |
+| `CONP`, `DTHP`, `VCTP` | Connector reference, heap type slice, flat pool and top-level table | Selected descriptor bodies only |
+| Type Descriptor | Shared entry header, selected type codes, array/cluster and Function notes | No complete type catalog; label extraction is heuristic |
+| `LIvi`, `LIbd`, `LIfp`, `LIds` | Shared list grammar, object header, version branches, `VILB` and `IUVI` tail notes | Other tails are preserved only in tolerant mode, not semantically decoded |
+| `PTH0`, `PTH1`, `PTH2` | Embedded path envelopes, kinds, components and writing contracts | Text encoding and historical applicability are not asserted |
+| `FPHb`, `BDHb` | Shared node grammar, selected classes/tags and extracted values | No complete per-class member layouts |
+| Control defaults | Type-resolution chain, flattened strings, array/cluster traversal and failure handling | Unsupported type kinds remain explicit per-control errors |
+| Diagram graph | Identity, saved multi-endpoint nets, retained fields, topology issues and limits | No execution or dataflow semantics |
+| Native XML | Project/library/class roots, selected scoped properties, member URLs and reader contracts | No complete schema, embedded payload decoder or historical schema comparison |
+
+The **LabVIEW release context** selector uses application releases, not RSRC
+container format numbers. Its entries are reference contexts, not a list of
+versions the crate supports. Most diagrams describe current reader behavior;
+their coverage notes state whether historical applicability is known. A
+version-dependent branch in the source is distinct from a layout verified
+against a saved file of that release.
+
+In particular, the binary reference includes historical `LVSR` sizes for
+6.0.1, 7.1, 10.0 release and 14.0, but has no verified 24.0-specific binary
+snapshot. The XML reference includes selected library/class fixtures carrying
+`LVVersion="24008000"` (24.0 release); it is not a complete 24.0 XML schema.
+
 ## Authoring
 
 Keep format knowledge separate from presentation:
@@ -67,8 +97,9 @@ format code changes.
 | `values` | Pairs of example/known values and meanings; an empty list means no domain is documented |
 | `valueNote` | Whether examples are illustrative, partial, combinable flags, or unknown |
 | `opaque` | Region or payload whose internals are not described here, not necessarily unknown elsewhere |
+| `kind` | `header` for container/directory records; `block` or `heap` for peer RSRC block types; `record` for embedded payload records, which are not listed as resource blocks |
 | `bits` | Selected flag positions and meanings; disputed meanings retain their caveats |
-| `guide` | Expandable documentation levels for large structures |
+| `guide` | Expandable decoding, validation and writing notes for any structure; heap variants without a guide show an explicit gap |
 | `releaseEvidence` | Explicit XML context evidence; missing entries show a gap, not the nearest schema |
 
 XML shared definitions use `{root}`, `{descriptionKey}`, and `{id}`

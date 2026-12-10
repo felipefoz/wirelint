@@ -27,6 +27,12 @@ explore. The atlas is a reference of format definitions, not a file inspector.
 - Make RSRC prominent. Its resource block types are peers in the directory.
   Expand large heap definitions by envelope, grammar, and class/tag vocabulary
   rather than drawing a complete object hierarchy as one fixed byte strip.
+- Separate embedded path, descriptor, link-object and flattened-value records
+  from resource block types in navigation. Document shared encodings once and
+  reference them from their owners; a PTH identifier is not a directory entry.
+- Label release selection as a LabVIEW application-release context. Current
+  reader branches and historically verified layouts have separate coverage
+  statements; the selectable contexts do not define supported file versions.
 - Leave comparison disabled by default. Display partial coverage, missing
   release evidence, unknown payloads, and disputed field interpretations
   explicitly. A current decoder contract is not a verified historical schema.

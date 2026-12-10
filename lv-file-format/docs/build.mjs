@@ -115,7 +115,7 @@ export function validateDefinitions(data) {
     for (const key of ['title', 'coordinate', 'description', 'coverage', 'note']) {
       requireThat(text(structure[key]), `${structure.id}: missing ${key}`);
     }
-    requireThat(['header', 'block', 'heap'].includes(structure.kind),
+    requireThat(['header', 'block', 'heap', 'record'].includes(structure.kind),
       `${structure.id}: invalid kind`);
     requireThat(structure.layout === undefined
       || Object.hasOwn(binary.layouts, structure.layout), `${structure.id}: unknown layout`);

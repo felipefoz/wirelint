@@ -26,6 +26,21 @@ test('rejects broken layout references and missing version-specific field sizes'
   delete incomplete.binary.structures.find((item) => item.id === 'LVSR')
     .fields.find((field) => field.id === 'remainder').sizeByRelease['14'];
   assert.throws(() => validateDefinitions(incomplete), /missing size for release 14/);
+  const links = loadDefinitions();
+  delete links.binary.layouts['link-section'].fields.find((field) => field.id === 'legacy')
+    .sizeByRelease['10'];
+  assert.throws(() => validateDefinitions(links), /LIvi\.legacy: missing size for release 10/);
+});
+
+test('validates embedded record definitions and expandable decoding notes', () => {
+  const record = loadDefinitions();
+  const path = record.binary.structures.find((item) => item.id === 'PTH0');
+  path.fields[0].values = [['PTH0']];
+  assert.throws(() => validateDefinitions(record), /PTH0\.ident: values must contain/);
+
+  const notes = loadDefinitions();
+  notes.binary.structures.find((item) => item.id === 'VCTP').guide.push(['Missing explanation']);
+  assert.throws(() => validateDefinitions(notes), /VCTP: guide must contain/);
 });
 
 test('rejects ambiguous field identities, bad value tables and broken XML example links', () => {

@@ -155,11 +155,14 @@ function byteLayout(structure, release, comparison, peers) {
 }
 
 function renderGuide(structure) {
-  $('guide').hidden = structure.kind !== 'heap';
+  const visible = structure.kind === 'heap' || !!structure.guide;
+  $('guide').hidden = !visible;
   $('guide').replaceChildren();
-  if (structure.kind !== 'heap') return;
-  $('guide').append(node('h2', '', 'Large blocks / progressive documentation'),
-    node('p', '', 'Section envelope > node grammar > class and tag vocabulary > fields. Expand only the level of interest.'));
+  if (!visible) return;
+  $('guide').append(node('h2', '', 'Decoding details'),
+    node('p', '', structure.kind === 'heap'
+      ? 'Section envelope > node grammar > class and tag vocabulary > fields. Expand only the level of interest.'
+      : 'Expand a topic for decoding, validation and writing contracts from the current implementation.'));
   for (const [index, [title, description]] of (structure.guide || [
     ['Unmapped variant', structure.coverage],
   ]).entries()) {
@@ -371,7 +374,9 @@ for (const definition of atlas.catalog.families) {
 }
 for (const structure of atlas.binary.structures) {
   const element = button(`${structure.id} / ${structure.title}`, 'structure', structure.id);
-  (structure.kind === 'header' ? $('headers') : $('blocks')).append(element);
+  const target = structure.kind === 'header' ? 'headers'
+    : structure.kind === 'record' ? 'records' : 'blocks';
+  $(target).append(element);
 }
 $('references').replaceChildren(...sourceList([
   'lv-file-format/THIRD_PARTY_NOTICES.md',

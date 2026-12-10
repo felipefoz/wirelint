@@ -27,6 +27,24 @@
           "valueNote": "Do not infer a payload encoding from its length alone."
         }
       ]
+    },
+    "link-section": {
+      "fields": [
+        {"id": "root", "name": "root marker", "offset": 0, "size": 2, "type": "u16", "description": "Begins a link list.", "values": [["1", "Required root marker"]], "valueNote": "Big-endian marker, not a count."},
+        {"id": "list", "name": "list identifier", "offset": 2, "size": 4, "type": "FourCC", "description": "The identifier saved inside the link list, distinct from each object's kind.", "values": [], "valueNote": "The parser preserves these four bytes; it does not require them to match the enclosing block identifier."},
+        {"id": "legacy", "name": "pre-14 header", "offset": 6, "sizeByRelease": {"6": "variable", "7": "variable", "10": "variable", "14": 0}, "type": "conditional legacy header", "description": "For major versions below 14, read a u8-length name padded to an even total size, then a u16 word count and that many u16 words.", "values": [["major < 14", "Legacy header present"], ["major >= 14", "No legacy header"]], "valueNote": "Preserved verbatim as header_extra for writing. This is a current implementation branch."},
+        {"id": "count", "name": "object count", "offset": "after list header", "size": 4, "type": "u32", "description": "Number of link objects that follow.", "values": [["0..100000", "Accepted object count"]], "valueNote": "100000 is a reader limit, not a proven format maximum."},
+        {"id": "objects", "name": "link objects", "offset": "after count", "size": "variable", "type": "repeated link-object records", "description": "Each object starts with continuation marker 2, followed by its kind, shared header and kind-specific tail.", "values": [["VILB", "Owning-library link"], ["IUVI with major >= 14", "Decoded static subVI call"]], "valueNote": "Strict mode rejects other kinds. Tolerant mode scans for a boundary and preserves the unknown tail."},
+        {"id": "end", "name": "end marker", "offset": "after objects", "size": 2, "type": "u16", "description": "Terminates the list, with no trailing bytes permitted.", "values": [["3", "Required end marker"]], "valueNote": "A wrong marker or extra bytes is malformed input."}
+      ]
+    },
+    "path-12": {
+      "fields": [
+        {"id": "ident", "name": "encoding", "offset": 0, "size": 4, "type": "FourCC", "description": "Selects the flattened path encoding.", "values": [["PTH1", "PTH1 record"], ["PTH2", "PTH2 record"]], "valueNote": "Both variants use this envelope in the current reader; this does not establish historical or text-encoding equivalence."},
+        {"id": "length", "name": "body length", "offset": 4, "size": 4, "type": "u32", "description": "Number of bytes after the eight-byte envelope, including the path-kind tag.", "values": [["9", "Four-byte kind plus a u16-length three-byte component"]], "valueNote": "At least four body bytes are required. parse() rejects bytes beyond the record; parse_prefix() returns the consumed length."},
+        {"id": "kind", "name": "path kind", "offset": 8, "size": 4, "type": "FourCC", "description": "Path category, independent of the host operating system.", "values": [["abs ", "Absolute"], ["rel ", "Relative"], ["!pth", "Not a path"], ["unc ", "UNC"]], "valueNote": "Spaces in the tags are significant. Not-a-path records cannot contain components."},
+        {"id": "components", "name": "components", "offset": 12, "size": "variable", "type": "repeated u16-length byte strings", "description": "Read components until the declared body ends; there is no separate component count.", "values": [["00 03 61 62 63", "One component containing abc"]], "valueNote": "Bytes are preserved without assuming UTF-8. At most 128 components are accepted by this implementation."}
+      ]
     }
   },
   "structures": [
@@ -37,6 +55,13 @@
       "total": "32-byte header",
       "note": "Offsets restart at each header in the chain. This is not a map of the entire file's physical byte order.",
       "sources": ["lv-file-format/src/rsrc.rs"],
+      "guide": [
+        ["Container traversal", "Follow the header chain to the final information region, then its block-info header and block table. Block and section counts are stored minus one; each block entry points to its section table."],
+        ["Section encoding", "A section directory entry points to a u32 stored-length prefix in the data region. The following bytes are the stored payload. Raw and zlib coding are selected by the caller, not auto-detected from a universal block flag. Zlib coding adds a u32 inflated-length prefix before the compressed stream."],
+        ["Reading and validation", "Rsrc::parse validates bounds and uses configurable limits. Strict mode additionally checks header-copy equality, header ordering/alignment and data-region constraints. Duplicate blocks or section indices are rejected by unique lookup accessors rather than silently selecting one."],
+        ["Writing and preservation", "OwnedRsrc preserves untouched section bytes and the block-info table. An unmodified parsed container writes back exactly; edits can repack payload offsets and padding. Recompress only edited sections because identical decoded data need not produce identical compressed bytes. Whole-block add/remove operations require a contiguous block list; removing named sections is rejected."],
+        ["New containers", "RsrcBuilder creates format-3 containers from explicit sections. This documents the crate's writer contract, not every layout that LabVIEW may produce."]
+      ],
       "fields": [
         {"id": "signature", "name": "signature", "offset": 0, "size": 6, "type": "6-byte signature", "description": "RSRC followed by CR and LF.", "values": [["52 53 52 43 0D 0A", "RSRC + CR LF"]], "valueNote": "Signature accepted by the current format-3 reader."},
         {"id": "format", "name": "format", "offset": 6, "size": 2, "type": "u16", "description": "Container format version, not the LabVIEW application version.", "values": [["3", "Supported container format"]], "valueNote": "Other historical variants are not described here."},
@@ -73,6 +98,11 @@
       "totalByRelease": {"6": "32 bytes", "7": "32 bytes", "10": "48 bytes", "14": "48 bytes"},
       "note": "No passwords or actual file digests are shown. The hash formulas depend on other records.",
       "sources": ["lv-file-format/src/blocks.rs", "lv-file-format/src/password_hash.rs", "docs/decisions/0050-shared-labview-format-crate.md"],
+      "guide": [
+        ["Reader versus reference layout", "Bdpw::parse accepts any nonempty list of 16-byte chunks and compares the first chunk with the empty-string MD5 to report whether a password is set. The diagram shows the historical reference sequence, not every shape accepted by that reader."],
+        ["Optional hash verification", "With the md5 feature, verification and refresh helpers support only 32- or 48-byte records. hash_1 covers the password digest, colon-joined LIBN names, the complete raw LVSR and recovered salt. hash_2 combines hash_1 with the heap-content digest, or is the empty-string digest when no diagram heap exists."],
+        ["Editing contracts", "Verify the original hashes before editing LVSR or diagram heap data, then refresh them with the recovered salt after the edit. The salt is empty or three little-endian u32 terminal counts, recovered by a bounded search. Unverifiable files are refused; trailing LVSR bytes must be retained."]
+      ],
       "fields": [
         {"id": "password", "name": "password_md5", "offset": 0, "size": 16, "type": "16-byte digest", "description": "Password digest, the first chunk.", "values": [], "valueNote": "A computed digest, not an enum. No actual password data is shown."},
         {"id": "hash1", "name": "hash_1", "offset": 16, "size": 16, "type": "16-byte digest", "description": "Integrity hash involving password metadata, library names, the complete raw LVSR record and salt.", "values": [], "valueNote": "The complete LVSR includes any bytes beyond its nominal documented size."},
@@ -110,12 +140,14 @@
       "description": "A scoped, variable-length node stream. Explore one grammar level at a time instead of one enormous byte strip.",
       "coverage": "Current version-b reader contract; release-specific applicability is not established.",
       "total": "One node / variable length", "note": "Offsets restart at each node. Tag and class meanings depend on scope.",
-      "sources": ["lv-file-format/src/heap.rs"], "layout": "heap-node",
+      "sources": ["lv-file-format/src/heap.rs", "lv-file-format/src/default_data.rs"], "layout": "heap-node",
       "guide": [
         ["Section envelope", "Zlib-decode the section, then validate and remove the four-byte heap-length prefix. The diagram begins inside that decoded stream."],
         ["Scoped node stream", "Open pushes a scope; a leaf has no children; close must match the open tag. The same node grammar repeats at any depth."],
         ["Class vocabulary / selected IDs", "18: front-panel DCO; 19: block-diagram constant DCO; 22: front-panel terminal; 27: diagram. These are not field tags or a full class schema."],
-        ["Field tags / selected IDs", "172: object flags; 283: type descriptor; 571: default data; 589: constant value. Per-class member layouts remain future documentation."]
+        ["Field tags / selected IDs", "172: object flags; 283: type descriptor; 571: default data; 589: constant value. Per-class member layouts remain future documentation."],
+        ["Control defaults", "A control default carries an optional heap/UID identity, label, heap TypeID and flattened bytes. Resolve the 1-based heap TypeID through DTHP and VCTP before decoding. The default-string reader walks supported scalars, arrays and clusters, preserving string bytes and field/label paths. Invalid type-slice references fail the operation; unsupported, malformed or trailing values are reported per control without discarding other successfully decoded controls."],
+        ["Path values", "The heap reader extracts scalar path control defaults and diagram constants through the shared PTH decoder. An object's heap namespace plus UID identifies it; labels alone are not identities."]
       ]
     },
     {
@@ -123,11 +155,186 @@
       "description": "A scoped node stream using the same documented version-b grammar as FPHb, with diagram-specific object semantics.",
       "coverage": "Current version-b reader contract; release-specific applicability is not established.",
       "total": "One node / variable length", "note": "The grammar is shared, not a claim that front-panel and diagram objects have identical fields.",
-      "sources": ["lv-file-format/src/heap.rs"], "layout": "heap-node",
+      "sources": ["lv-file-format/src/heap.rs", "lv-file-format/src/heap/graph.rs"], "layout": "heap-node",
       "guide": [
         ["Section envelope", "Zlib-decode the section, then validate and remove the four-byte heap-length prefix."],
         ["Scoped node stream", "Open, leaf and matching close nodes form nested scopes. Document the repeated grammar once."],
-        ["Class and tag namespaces", "Class 27 means diagram; field tag 164 means node list. Equal numeric identifiers in different namespaces must not be conflated."]
+        ["Class and tag namespaces", "Class 27 means diagram; field tag 164 means node list. Equal numeric identifiers in different namespaces must not be conflated."],
+        ["Saved values", "The heap reader extracts diagram-owned free-label bytes, terminal icon-style flags (object-flags bit 26), scalar string constants and path values. These are selected interpreted fields, not complete class schemas."],
+        ["Structural graph", "DiagramGraph indexes object definitions and signals by saved UIDs. It retains parent, class, selected flags, DCO/primitive/call slots and constant data when available. Signals are multi-endpoint nets with saved state, not pairwise directed edges. Classless references do not replace definitions."],
+        ["Graph validation and limits", "Malformed identities, duplicate definitions, ambiguous fields and invalid nesting return errors. Topology issues remain explicit: too few endpoints, unresolved or non-terminal endpoints, cross-diagram endpoints, duplicate endpoints and shared terminals. Current limits are 100000 objects, 100000 endpoints and depth 256. The graph does not establish execution order, terminal direction or dataflow semantics."]
+      ]
+    },
+    {
+      "id": "BLOCK-ENTRY", "title": "Block directory entry", "kind": "header", "coordinate": "block directory entry",
+      "description": "One 12-byte entry inside the block table. It describes a peer resource block, not a heap node.",
+      "coverage": "Current RSRC reader/writer contract; release-specific applicability is not established.",
+      "total": "12 bytes", "note": "The block table begins with u32 block_count_minus_one, then these entries. Pointers are relative to the block table, not the file start.",
+      "sources": ["lv-file-format/src/rsrc.rs"],
+      "fields": [
+        {"id": "ident", "name": "block identifier", "offset": 0, "size": 4, "type": "FourCC", "description": "Identifies the resource block type.", "values": [["LVSR", "Save record"], ["VCTP", "Consolidated type pool"]], "valueNote": "Examples, not an exhaustive catalog or required block order."},
+        {"id": "count", "name": "section count minus one", "offset": 4, "size": 4, "type": "u32", "description": "The reader adds one to obtain the number of section entries.", "values": [["0", "One section"], ["1", "Two sections"]], "valueNote": "The decoded count is bounded by the configured section limit."},
+        {"id": "pointer", "name": "section table offset", "offset": 8, "size": 4, "type": "u32 / table-relative offset", "description": "Points to this block's sequence of 20-byte section entries.", "values": [], "valueNote": "The section table must not overlap the block-entry table."}
+      ]
+    },
+    {
+      "id": "SECTION-ENTRY", "title": "Section directory entry", "kind": "header", "coordinate": "section directory entry",
+      "description": "One indexed section of a resource block, pointing to its stored payload in the data region.",
+      "coverage": "Current reader maps selected fields; two words remain uninterpreted here.",
+      "total": "20 bytes", "note": "The payload pointer addresses its u32 stored-length prefix. The following payload may have a separate coding envelope.",
+      "sources": ["lv-file-format/src/rsrc.rs"],
+      "fields": [
+        {"id": "index", "name": "section index", "offset": 0, "size": 4, "type": "u32", "description": "Index used together with the block identifier for section lookup.", "values": [["0", "Index expected by single_section()"]], "valueNote": "Other section indices are supported by general section lookup."},
+        {"id": "name", "name": "name offset", "offset": 4, "size": 4, "type": "u32", "description": "Stored section-name offset exposed by the reader.", "values": [["0xFFFFFFFF", "Unnamed section"]], "valueNote": "Name-string decoding is not mapped here."},
+        {"id": "word8", "name": "uninterpreted word", "offset": 8, "size": 4, "type": "opaque bytes", "opaque": true, "description": "Not interpreted by the current section reader.", "values": [], "valueNote": "Do not infer that these bytes are reserved or zero."},
+        {"id": "data", "name": "data record offset", "offset": 12, "size": 4, "type": "u32 / data-region-relative offset", "description": "Points to a u32 length followed by that many stored payload bytes.", "values": [], "valueNote": "The owned writer updates this offset when repacking sections."},
+        {"id": "word16", "name": "uninterpreted word", "offset": 16, "size": 4, "type": "opaque bytes", "opaque": true, "description": "Not interpreted by the current section reader.", "values": [], "valueNote": "Untouched block-info bytes are preserved by OwnedRsrc."}
+      ]
+    },
+    {
+      "id": "CONP", "title": "Connector pane type reference", "kind": "block", "coordinate": "raw section payload",
+      "description": "A reference into the VCTP top-level type table, not a connector-pattern number itself.",
+      "coverage": "Current two-byte decoder; other payload sizes return Unsupported. Historical applicability is not established.",
+      "total": "2 bytes", "note": "Resolve CONP -> VCTP top-level entry -> flat Function descriptor -> pattern word. Do not equate any of these indices.",
+      "sources": ["lv-file-format/src/blocks.rs", "lv-file-format/src/vctp.rs", "lv-file-format/src/rsrc.rs"],
+      "fields": [
+        {"id": "type", "name": "type index", "offset": 0, "size": 2, "type": "u16 / 1-based index", "description": "Selects an entry in VCTP's top-level table. The connector-pane resolver rejects zero and out-of-range references.", "values": [["1", "First top-level type"], ["0", "Invalid for connector-pane resolution"]], "valueNote": "Function type 0xF0 is decoded; cluster 0x50 and polymorphic VI 0xF2 yield no pane. Pattern index is pattern_word >> 3 and must be below 36."}
+      ]
+    },
+    {
+      "id": "DTHP", "title": "Heap type slice", "kind": "block", "coordinate": "raw section payload",
+      "description": "Maps heap TypeIDs onto a slice of VCTP's top-level type table.",
+      "coverage": "Current variable-integer decoder; trailing bytes are rejected. Historical applicability is not established.",
+      "total": "2..8 bytes", "note": "For heap TypeID h (1..count), the current default reader computes the 1-based VCTP top-level type index as index_shift + h - 1. It then subtracts one to address the top-level list. This is not a flat descriptor index.",
+      "sources": ["lv-file-format/src/blocks.rs", "lv-file-format/src/vctp.rs", "lv-file-format/src/default_data.rs"],
+      "fields": [
+        {"id": "count", "name": "type count", "offset": 0, "size": "2 or 4", "type": "variable u16/u32", "description": "Size of the heap's top-level type slice.", "values": [["00 00", "Zero types; no index_shift follows"], ["00 01", "One type"], ["80 00 80 00", "32768 in the extended encoding"]], "valueNote": "A high bit in the first u16 selects a second u16; value = ((first & 0x7FFF) << 16) | second."},
+        {"id": "shift", "name": "index shift", "offset": "after count", "size": "0, 2 or 4", "type": "conditional variable u16/u32", "description": "Start index used by the default reader's 1-based VCTP type mapping; omitted when count is zero.", "values": [["count = 0", "Implicit shift 0, no stored bytes"]], "valueNote": "Presence depends on count, not the selected LabVIEW release. Consuming accessors reject invalid resulting type indices."}
+      ]
+    },
+    {
+      "id": "VCTP", "title": "Consolidated type pool", "kind": "block", "coordinate": "zlib-decoded section payload",
+      "description": "A flat descriptor pool followed by a top-level index table. Both tables are needed to resolve connector panes and defaults.",
+      "coverage": "Current reader contract; no release-specific schema is asserted.",
+      "total": "variable", "note": "The RSRC accessor removes zlib coding first. Descriptor lengths include their own header. Top-level entries are zero-based flat indices.",
+      "sources": ["lv-file-format/src/vctp.rs", "lv-file-format/src/default_data.rs", "lv-file-format/src/rsrc.rs"],
+      "guide": [
+        ["Descriptor header", "Each flat entry begins with a 2-or-4-byte encoded whole-entry length, then one flags byte and one type-code byte. The pool parser advances by the declared length. See TD-ENTRY for the shared header."],
+        ["Connector pane", "A Function (0xF0) body begins with a variable client count and that many variable client indices. Of the following four bytes, the last two hold the pattern word. Shifting it right by three yields a supported pattern index 0..35."],
+        ["Default values", "The default-data reader interprets selected scalar widths plus string, cluster and array descriptors. Arrays encode a u16 dimension count, four bytes per dimension and a variable element-type index; clusters have a variable count and variable client indices. Type-specific properties are not completely decoded."],
+        ["Labels and limitations", "Flag bit 6 indicates a label. The default-data reader searches the final 256 bytes after decoded properties for a matching printable Pascal-string label. This is a heuristic, not a complete label schema. The pool parser bounds each table to 1000000 entries but does not eagerly validate every reference or reject all trailing pool bytes; consuming accessors validate the references they use."]
+      ],
+      "fields": [
+        {"id": "count", "name": "flat descriptor count", "offset": 0, "size": 4, "type": "u32", "description": "Number of length-delimited flat Type Descriptor entries.", "values": [["0..1000000", "Accepted count"]], "valueNote": "The upper bound is an implementation limit."},
+        {"id": "descriptors", "name": "flat descriptors", "offset": 4, "size": "variable", "type": "repeated TD-ENTRY", "description": "Descriptors addressed by zero-based flat indices.", "values": [["0xF0", "Function type"], ["0x50", "Cluster type"], ["0xF2", "Polymorphic VI type"]], "valueNote": "These are selected type codes inside descriptors, not complete descriptor byte examples."},
+        {"id": "topcount", "name": "top-level count", "offset": "after flat descriptors", "size": "2 or 4", "type": "variable u16/u32", "description": "Number of top-level references that follow.", "values": [], "valueNote": "Uses the same high-bit extended encoding as DTHP; bounded to 1000000 entries."},
+        {"id": "indices", "name": "top-level indices", "offset": "after top-level count", "size": "variable", "type": "repeated variable u16/u32", "description": "Each value points into the flat descriptor pool.", "values": [["0", "First flat descriptor"]], "valueNote": "CONP uses a 1-based position in this table; entries in the table are zero-based flat indices."}
+      ]
+    },
+    {
+      "id": "LIvi", "title": "VI links", "kind": "block", "coordinate": "raw link section",
+      "description": "VI-level link objects, sharing the list grammar with LIbd, LIfp and LIds.",
+      "coverage": "Current version-dependent reader/writer branches, not verified historical snapshots.",
+      "total": "variable", "note": "The RSRC accessor reads section 0 and obtains the LabVIEW release from LVSR. Object padding is relative to the section start.",
+      "sources": ["lv-file-format/src/links.rs", "lv-file-format/src/rsrc.rs"], "layout": "link-section"
+    },
+    {
+      "id": "LIbd", "title": "Block-diagram links", "kind": "block", "coordinate": "raw link section",
+      "description": "Block-diagram links; IUVI static subVI call tails are decoded for major versions >= 14.",
+      "coverage": "Current version-dependent reader/writer branches, not verified historical snapshots.",
+      "total": "variable", "note": "See LINK-OBJECT for the shared object header and IUVI tail details. This list is a peer block, not a child of BDHb.",
+      "sources": ["lv-file-format/src/links.rs", "lv-file-format/src/rsrc.rs"], "layout": "link-section"
+    },
+    {
+      "id": "LIfp", "title": "Front-panel links", "kind": "block", "coordinate": "raw link section",
+      "description": "Front-panel links using the common link-list grammar.",
+      "coverage": "Current version-dependent reader/writer branches, not verified historical snapshots.",
+      "total": "variable", "note": "Object-kind support is independent of the enclosing list. Unknown tails require explicit tolerant mode.",
+      "sources": ["lv-file-format/src/links.rs", "lv-file-format/src/rsrc.rs"], "layout": "link-section"
+    },
+    {
+      "id": "LIds", "title": "Data-space links", "kind": "block", "coordinate": "raw link section",
+      "description": "Data-space links using the common link-list grammar.",
+      "coverage": "Current version-dependent reader/writer branches, not verified historical snapshots.",
+      "total": "variable", "note": "List identifiers, object kinds, heap tags and path encodings are distinct namespaces.",
+      "sources": ["lv-file-format/src/links.rs", "lv-file-format/src/rsrc.rs"], "layout": "link-section"
+    },
+    {
+      "id": "TD-ENTRY", "title": "Type Descriptor header", "kind": "record", "coordinate": "descriptor",
+      "description": "An embedded VCTP entry, not a separate resource block.",
+      "coverage": "Current descriptor-header decoder; only selected type-specific bodies are interpreted.",
+      "total": "declared whole-entry length", "note": "Extended lengths change header width. Every entry must declare at least four bytes; bounds are checked by the consuming pool/value reader.",
+      "sources": ["lv-file-format/src/vctp.rs", "lv-file-format/src/default_data.rs"],
+      "fields": [
+        {"id": "length", "name": "whole-entry length", "offset": 0, "size": "2 or 4", "type": "variable u16/u32", "description": "Includes the encoded length, flags, type code and remaining entry bytes.", "values": [["00 04", "Four-byte descriptor"], ["80 01 00 00", "65536-byte descriptor"]], "valueNote": "High bit selects the second u16 and is removed from the value."},
+        {"id": "flags", "name": "flags", "offset": "after length", "size": 1, "type": "u8 / flags", "description": "Descriptor flags; bit 6 is used by the default-data reader to look for a label.", "values": [["0x40", "HasLabel bit set"]], "valueNote": "Other bits are not mapped here. The label search is heuristic."},
+        {"id": "type", "name": "type code", "offset": "after flags", "size": 1, "type": "u8", "description": "Selects the type-specific descriptor body.", "values": [["0x30 / 0x33 / 0x37", "String-like defaults read as length plus bytes"], ["0x40 / 0xA0", "Supported array descriptors"], ["0x50", "Cluster"], ["0xF0", "Function"], ["0xF2", "Polymorphic VI"]], "valueNote": "Selected codes consumed by this crate; not a complete LabVIEW type catalog."},
+        {"id": "body", "name": "type-specific body", "offset": "after type code", "size": "remaining entry bytes", "type": "type-dependent bytes", "description": "Properties, child type indices and optional label data depend on the type code.", "opaque": true, "values": [], "valueNote": "See VCTP's decoding details for the implemented Function, cluster and array paths."}
+      ]
+    },
+    {
+      "id": "LINK-OBJECT", "title": "Link object header and tails", "kind": "record", "coordinate": "link object",
+      "description": "An embedded object in LIvi, LIbd, LIfp or LIds. Alignments are measured from the section start.",
+      "coverage": "Current parser branches; VILB and IUVI (major >= 14) have dedicated tail decoders.",
+      "total": "variable", "note": "Record-local offsets are insufficient for padding: alignment is section-relative. Link paths must use PTH0 even though the standalone path reader also supports PTH1/PTH2.",
+      "sources": ["lv-file-format/src/links.rs"],
+      "guide": [
+        ["VILB tail", "The owning-library link has no payload after the shared flags."],
+        ["IUVI tail, major >= 14", "Read u16 type_index; if its high bit is set, a further u16 follows. Then read u8 ref_flag, 24 metadata bytes only when it is 0xFF, u32 typed_flags, u32 node count and signed i32 node UIDs. A PTH0 search path and a u8-length extra string follow. The string record is padded to even length."],
+        ["Tolerant preservation", "Strict mode rejects kinds without a dedicated decoder. Tolerant mode scans for a plausible next object/end boundary and retains raw tail bytes and their original section offset. This is not semantic decoding of unknown kinds."],
+        ["Writing unknown tails", "When an unknown tail contains unmodelled position-dependent padding, writing rejects moves that are not a multiple of four bytes. Kinds in the source's NO_PAD_KINDS allow arbitrary shifts. The reader limits both objects and total call-node entries to 100000."]
+      ],
+      "fields": [
+        {"id": "marker", "name": "continuation marker", "offset": 0, "size": 2, "type": "u16", "description": "Marks the next object in the enclosing list.", "values": [["2", "Required continuation marker"]], "valueNote": "This marker belongs to list framing."},
+        {"id": "kind", "name": "object kind", "offset": 2, "size": 4, "type": "FourCC", "description": "Selects the kind-specific tail decoder.", "values": [["VILB", "Library owner"], ["IUVI", "Static subVI call, decoded for major >= 14"]], "valueNote": "The next field begins after alignment to a four-byte section boundary."},
+        {"id": "name", "name": "qualified name", "offset": "next 4-byte section boundary", "size": "variable", "type": "u32 count + u8-length byte strings", "description": "A bounded list of name parts, followed by alignment to a two-byte section boundary.", "values": [["0..128", "Accepted number of name parts"]], "valueNote": "Name bytes are preserved; the bound is an implementation limit."},
+        {"id": "path", "name": "target path", "offset": "after aligned qualified name", "size": "variable", "type": "PTH0", "description": "Flattened target path parsed through the shared path decoder.", "values": [["PTH0", "Required link-path encoding"]], "valueNote": "PTH1/PTH2 links are rejected by this implementation."},
+        {"id": "flags", "name": "flags", "offset": "after path", "sizeByRelease": {"6": 0, "7": 0, "10": 4, "14": 4}, "type": "version-dependent flags", "description": "No stored flags before 8.5; one byte for 8.5; four bytes from 8.6 onward.", "values": [["before 8.5", "Implicit zero"], ["8.5", "u8"], ["8.6 and later", "u32"]], "valueNote": "The selectable contexts do not include every branch. Individual flag meanings are not mapped here."},
+        {"id": "tail", "name": "kind-specific tail", "offset": "after flags", "size": "variable", "type": "decoded or preserved bytes", "description": "VILB has no tail; IUVI has a typed call record for major >= 14. Other tails require tolerant mode.", "values": [], "valueNote": "Expand the decoding details for supported layouts and preservation limits."}
+      ]
+    },
+    {
+      "id": "PTH0", "title": "Flattened path, encoding 0", "kind": "record", "coordinate": "path record",
+      "description": "A reusable embedded path record, not a resource block or host-native path string.",
+      "coverage": "Current reader/writer contract; release-specific applicability and component text encodings are not established.",
+      "total": "8 + body length; zero-length special case is 12 bytes", "note": "Path bytes are retained without assuming UTF-8 or host path separators. The writer preserves the selected path encoding.",
+      "sources": ["lv-file-format/src/path.rs"],
+      "fields": [
+        {"id": "ident", "name": "encoding", "offset": 0, "size": 4, "type": "FourCC", "description": "Identifies encoding 0.", "values": [["PTH0", "Encoding 0"]], "valueNote": "The encoding identifier is independent of the LabVIEW release."},
+        {"id": "length", "name": "body length", "offset": 4, "size": 4, "type": "u32", "description": "Size of the kind, count and components. Zero is a special empty absolute path that still has four body bytes.", "values": [["0", "Special empty absolute path"], ["4", "Kind and count only"], ["8", "Kind, count and a three-byte component"]], "valueNote": "The special case requires absolute kind and zero components. Other body lengths must be at least four."},
+        {"id": "kind", "name": "path kind", "offset": 8, "size": 2, "type": "u16", "description": "Path category independent of the machine reading the record.", "values": [["0", "Absolute"], ["1", "Relative"], ["2", "Not a path"], ["3", "UNC"]], "valueNote": "Not-a-path records cannot contain components."},
+        {"id": "count", "name": "component count", "offset": 10, "size": 2, "type": "u16", "description": "Must equal the number of components within the declared body.", "values": [["0..128", "Accepted component count"]], "valueNote": "128 is an implementation bound."},
+        {"id": "components", "name": "components", "offset": 12, "size": "variable", "type": "repeated u8-length byte strings", "description": "Each component consists of one byte of length followed by its raw bytes.", "values": [["03 61 62 63", "Component abc"]], "valueNote": "parse() rejects trailing bytes; parse_prefix() also returns the consumed record size."}
+      ]
+    },
+    {
+      "id": "PTH1", "title": "Flattened path, encoding 1", "kind": "record", "coordinate": "path record",
+      "description": "Embedded path encoding 1, sharing the current reader's envelope grammar with PTH2.",
+      "coverage": "Current reader/writer contract; historical applicability and text encoding are not established.",
+      "total": "8 + body length", "note": "Unlike PTH0, the kind is a FourCC, components use u16 lengths and there is no component-count field or zero-length special case.",
+      "sources": ["lv-file-format/src/path.rs"], "layout": "path-12"
+    },
+    {
+      "id": "PTH2", "title": "Flattened path, encoding 2", "kind": "record", "coordinate": "path record",
+      "description": "Embedded path encoding 2, retaining the encoding identifier and all component bytes.",
+      "coverage": "Current reader/writer contract; historical applicability and text encoding are not established.",
+      "total": "8 + body length", "note": "The implementation uses the same envelope grammar as PTH1 without treating them as the same encoding. Standalone support does not imply support inside every owning record.",
+      "sources": ["lv-file-format/src/path.rs"], "layout": "path-12"
+    },
+    {
+      "id": "STRING-DEFAULT", "title": "Flattened string default", "kind": "record", "coordinate": "flattened string value",
+      "description": "A string value inside a front-panel control's DefaultData, possibly nested in an array or cluster. It is not a separate resource block.",
+      "coverage": "Current default-data reader for descriptor kinds 0x30, 0x33 and 0x37; not a general LabVIEW flatten/unflatten specification.",
+      "total": "4 + N bytes", "note": "Resolve FPHb heap TypeID -> DTHP slice -> VCTP top-level entry -> flat descriptor. The descriptor determines how to walk the bytes; byte length alone does not identify a string.",
+      "sources": ["lv-file-format/src/default_data.rs", "lv-file-format/src/heap.rs"],
+      "guide": [
+        ["Arrays and clusters", "For an array, read one u32 dimension length per descriptor dimension, mask each with 0x7FFFFFFF and multiply to obtain the number of values to walk. For a cluster, walk the descriptor's child types in order. String values use the envelope shown here."],
+        ["Output and limits", "Returned values retain the owning object's heap/UID, 1-based top-level type index, nested field indices, labels and raw string bytes. Current limits are 1000000 walk nodes/elements and nesting depth 128."],
+        ["Failure handling", "Invalid heap TypeIDs or out-of-range DTHP/VCTP mappings fail the operation. Unsupported type kinds, malformed data and trailing control-value bytes are recorded per control in undecodable; partial strings from that failing control are not returned."]
+      ],
+      "fields": [
+        {"id": "length", "name": "string length", "offset": 0, "size": 4, "type": "u32", "description": "Number of following string bytes.", "values": [["0", "Empty string"], ["5", "Five bytes follow"]], "valueNote": "Lengths are bounded by the available control value; this is not a text character count."},
+        {"id": "bytes", "name": "string bytes", "offset": 4, "size": "N", "type": "raw bytes", "description": "Stored string content, preserved without normalization or character decoding.", "values": [["48 65 6C 6C 6F", "Illustrative bytes spelling Hello"]], "valueNote": "The same control value can contain more fields after this string when its descriptor is a cluster or array."}
       ]
     }
   ]
