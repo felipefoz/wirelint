@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive reference for LabVIEW RSRC and native XML file formats.">
+  <title>LabVIEW Format Atlas</title>
+  <style><!-- ATLAS_CSS --></style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="logo" aria-hidden="true">Lv</span><div><strong>Format Atlas</strong><small>LabVIEW file formats / interactive reference</small></div></div>
+    <span class="pill">PARTIAL REFERENCE</span>
+  </header>
+  <main>
+    <noscript><p class="error">Enable JavaScript to navigate this offline documentation. No files are uploaded or parsed.</p></noscript>
+    <p id="error" class="error" role="alert" hidden></p>
+    <nav id="families" class="format-switch" aria-label="Format family"></nav>
+    <div id="types" class="filetypes" role="group" aria-label="File type"></div>
+    <p id="breadcrumb" class="breadcrumb"></p>
+    <div class="heading"><div><div class="eyebrow">File type reference</div><h1><code id="file-label"></code> <span id="file-title"></span></h1><p id="description" class="subtitle"></p></div><span id="representation" class="pill"></span></div>
+    <section id="container" class="container" aria-labelledby="container-title">
+      <div class="eyebrow">Main binary file structure</div>
+      <h2 id="container-title"></h2>
+      <p id="container-description"></p>
+      <div class="container-map">
+        <div><div class="eyebrow">Container headers</div><div id="headers"></div></div>
+        <div><div class="eyebrow">Block directory / peer resource block types</div><div id="blocks" class="block-list" role="group" aria-label="Peer RSRC block types"></div><p class="muted">Each block has indexed sections; each section carries a payload. Partial catalog, not physical byte order or a required block list.</p></div>
+      </div>
+    </section>
+    <section class="base-card" aria-label="Shared base and file type differences">
+      <div><div class="eyebrow">Shared format base</div><h2 id="base-title"></h2><p id="base-description"></p></div>
+      <div><div class="eyebrow">File type specialization</div><h2 id="type-title"></h2><p id="type-description"></p></div>
+    </section>
+    <div class="toolbar">
+      <label>Release context<select id="release" data-key="release"></select></label>
+      <button id="swap" data-action="swap" data-key="swap" aria-label="Swap selected and comparison releases">Swap</button>
+      <label>Compare with<select id="compare" data-key="compare"></select></label>
+      <p class="toolbar-note">Comparison is optional. Undocumented releases and differences are never inferred.</p>
+    </div>
+    <p id="notice" class="notice"></p>
+    <p id="structure-description" class="subtitle"></p>
+    <section id="guide" class="guide" aria-label="Large heap documentation" hidden></section>
+    <div class="columns">
+      <section class="panel" aria-labelledby="layout-title">
+        <div class="panel-head"><h2 id="layout-title"></h2><span id="layout-scope" class="eyebrow"></span></div>
+        <div id="layouts" class="layouts"></div>
+        <p id="comparison" class="comparison" role="status" aria-live="polite"></p>
+        <section id="example" class="example" aria-label="Annotated XML example" hidden></section>
+        <div class="table-wrap"><table aria-label="Documented fields"><thead><tr id="field-headings"></tr></thead><tbody id="fields"></tbody></table></div>
+      </section>
+      <aside class="panel" aria-labelledby="notebook-title">
+        <div class="panel-head"><h2 id="notebook-title"></h2><span class="eyebrow">Select a field</span></div>
+        <div id="detail" class="detail" aria-live="polite"></div>
+      </aside>
+    </div>
+    <details class="about" data-remember="about"><summary>Scope, evidence and attribution</summary>
+      <p>This atlas documents selected layouts, not an official or complete specification. Current implementation behavior, fixture observations and verified release applicability are different claims. An opaque region means not described here, not necessarily unknown to other references.</p>
+      <p>Diagrams are schematic, not to scale. XML snippets are authored illustrations, not loaded files. Ellipses stand for omitted content. Historical knowledge gaps stay visible instead of borrowing the nearest known schema.</p>
+      <p>Format research and attribution follow the project's decision records and third-party notices. Source links open the repository and require a network connection; navigation and all documentation content work offline.</p>
+      <ul id="references"></ul>
+    </details>
+    <footer id="footer"></footer>
+  </main>
+  <script id="atlas-data" type="application/json"><!-- ATLAS_DATA --></script>
+  <script><!-- ATLAS_JS --></script>
+</body>
+</html>

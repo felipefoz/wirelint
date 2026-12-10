@@ -86,6 +86,15 @@ Read relevant decision records in `docs/` before making design or architecture c
 
 Keep changes focused and document user-visible behavior changes.
 
+### Format atlas
+
+The crate's [interactive format documentation](lv-file-format/docs/index.md)
+keeps JSON definitions separate from its viewer sources and generates a
+self-contained offline HTML page. Node.js 24 or later is needed only for
+authoring; no npm dependencies are installed. Follow the
+[crate-local instructions](lv-file-format/AGENTS.md) when changing format
+code, and include related definition updates and the rebuilt page.
+
 ## Releases and installers
 
 [cargo-dist](https://axodotdev.github.io/cargo-dist/) manages the GitHub release

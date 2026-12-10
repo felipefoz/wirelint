@@ -1,0 +1,134 @@
+{
+  "layouts": {
+    "heap-node": {
+      "fields": [
+        {
+          "id": "header", "name": "node header", "offset": 0, "size": 2, "type": "packed header",
+          "description": "Two bytes encode size mode, the attribute-presence flag, scope and a compact tag.",
+          "values": [["scope 0 / 1 / 2", "Open / leaf / close"], ["scope 3", "Unsupported by this reader"], ["size 0 or 7", "No payload bytes"], ["size 1..4", "Fixed payload byte count"], ["size 6", "Variable-length count follows"], ["size 5", "Unsupported by this reader"]],
+          "valueNote": "Version-b reader contract, not an exhaustive cross-version format specification."
+        },
+        {
+          "id": "tag", "name": "extended tag", "offset": "after header", "size": "0 or 4", "type": "conditional i32",
+          "description": "If the compact raw tag is 1023, read a signed 32-bit tag. Otherwise the decoded tag is raw_tag - 31.",
+          "values": [["raw tag 1023", "Following i32 contains the tag"], ["other raw tag", "Subtract 31"]],
+          "valueNote": "Tag IDs are not class IDs."
+        },
+        {
+          "id": "attributes", "name": "attributes", "offset": "after tag", "size": "variable", "type": "conditional attribute list",
+          "description": "When the attribute flag is set, a variable-length count and attribute ID/value pairs follow.",
+          "values": [["attribute ID -2", "Class"], ["attribute ID -3", "UID"]],
+          "valueNote": "Attribute IDs, class IDs, field tags and object UIDs are separate namespaces."
+        },
+        {
+          "id": "content", "name": "content", "offset": "after attributes / optional length", "size": "N", "type": "byte sequence",
+          "description": "The size mode determines content length. Meaning depends on the tag, class and containing scope.",
+          "values": [["N bytes", "Payload interpreted in its node context"]],
+          "valueNote": "Do not infer a payload encoding from its length alone."
+        }
+      ]
+    }
+  },
+  "structures": [
+    {
+      "id": "RSRC", "title": "Container header", "kind": "header", "coordinate": "header",
+      "description": "The shared format-3 container header. Follow the block directory to indexed sections and their payload definitions.",
+      "coverage": "Supported container format 3. Historical differences between application releases are not established by this view.",
+      "total": "32-byte header",
+      "note": "Offsets restart at each header in the chain. This is not a map of the entire file's physical byte order.",
+      "sources": ["lv-file-format/src/rsrc.rs"],
+      "fields": [
+        {"id": "signature", "name": "signature", "offset": 0, "size": 6, "type": "6-byte signature", "description": "RSRC followed by CR and LF.", "values": [["52 53 52 43 0D 0A", "RSRC + CR LF"]], "valueNote": "Signature accepted by the current format-3 reader."},
+        {"id": "format", "name": "format", "offset": 6, "size": 2, "type": "u16", "description": "Container format version, not the LabVIEW application version.", "values": [["3", "Supported container format"]], "valueNote": "Other historical variants are not described here."},
+        {"id": "filetype", "name": "file type", "offset": 8, "size": 4, "type": "FourCC", "description": "Resource file kind recorded inside the header.", "values": [["LVIN", "VI"], ["sVIN", "Source-only VI"], ["LVCC", "Control / typedef"], ["sVCC", "Source-only control / typedef"]], "valueNote": "Values supported by the current reader; the filename extension is a separate concept."},
+        {"id": "creator", "name": "creator", "offset": 12, "size": 4, "type": "FourCC", "description": "Creator signature accepted by the current reader.", "values": [["LBVW", "LabVIEW creator"]], "valueNote": "Not a complete historical creator catalog."},
+        {"id": "infoOffset", "name": "info offset", "offset": 16, "size": 4, "type": "u32 / file offset", "description": "Points to the next header; the final header points to itself.", "values": [], "valueNote": "Unsigned file offset constrained by the header-chain validation."},
+        {"id": "infoSize", "name": "info size", "offset": 20, "size": 4, "type": "u32 / byte count", "description": "Size of the information region beginning at the final header.", "values": [], "valueNote": "A byte count, not an enum."},
+        {"id": "dataOffset", "name": "data offset", "offset": 24, "size": 4, "type": "u32 / file offset", "description": "Start of the resource data region.", "values": [["32 (0x20)", "Required by the optional strict mode"]], "valueNote": "The non-strict reader allows other valid offsets; 32 is not an unconditional format assertion."},
+        {"id": "dataSize", "name": "data size", "offset": 28, "size": 4, "type": "u32 / byte count", "description": "Size of the resource data region.", "values": [], "valueNote": "A bounded byte count; strict mode additionally requires four-byte alignment."}
+      ]
+    },
+    {
+      "id": "LVSR", "title": "Save record", "kind": "block", "coordinate": "decoded section payload",
+      "description": "Version information, execution flags and VI metadata. Only selected leading fields are mapped.",
+      "coverage": "Leading offsets come from the current decoder. Nominal historical sizes are reference-derived, not freshly measured.",
+      "totalByRelease": {"6": "68 bytes nominal", "7": "96 bytes nominal", "10": "136 bytes nominal", "14": "137 bytes nominal"},
+      "note": "Additional trailing bytes can exist beyond the nominal size and must be preserved. Hatched regions are not described here, not necessarily unknown to other references.",
+      "sources": ["lv-file-format/src/blocks.rs", "lv-file-format/src/version.rs", "docs/decisions/0050-shared-labview-format-crate.md"],
+      "fields": [
+        {"id": "version", "name": "version", "offset": 0, "size": 4, "type": "packed u32", "description": "Packed major, minor, bugfix, stage and build fields.", "values": [["0x21008000", "21.0 release, build 0"], ["0x21019234", "21.0.1 release, build 1234"]], "valueNote": "Illustrative words from version.rs tests, independent of the selected release context."},
+        {"id": "exec", "name": "execFlags", "offset": 4, "size": 4, "type": "u32 / flags", "description": "Execution flags. Individual meanings are not assigned in this initial reference.", "values": [], "valueNote": "Unlabelled bits must not be assumed reserved or zero."},
+        {"id": "flags", "name": "viFlags2", "offset": 8, "size": 4, "type": "u32 / flags", "description": "Selected flags interpreted by the current decoder.", "bits": [{"bit": 10, "label": "Separate compiled code"}, {"bit": 29, "label": "Automatic error handling"}], "values": [], "valueNote": "Flags combine. For each documented bit, 0 means clear and 1 means set. Introduction dates are not established here."},
+        {"id": "gap", "name": "Undescribed region", "offset": 12, "size": 12, "type": "opaque span", "description": "Interval between selected fields; not mapped here.", "opaque": true, "values": [], "valueNote": "No value domain documented; do not assume zero-filled or reserved bytes."},
+        {"id": "state", "name": "instrState", "offset": 24, "size": 4, "type": "u32 / flags", "description": "The reader uses bit 9 for debugging and bit 29 for breakpoints.", "bits": [{"bit": 9, "label": "Debugging enabled"}, {"bit": 29, "label": "Breakpoints set", "disputed": true}], "values": [], "valueNote": "0 means clear; 1 means set. Breakpoint interpretation is disputed between references.", "note": "Decision 0050 records disagreement about breakpoint flags. This is a current implementation interpretation, not a settled cross-version specification."},
+        {"id": "gap2", "name": "Undescribed region", "offset": 28, "size": 6, "type": "opaque span", "description": "Interval not mapped in this reference.", "opaque": true, "values": [], "valueNote": "No documented value domain."},
+        {"id": "type", "name": "viType", "offset": 34, "size": 2, "type": "u16", "description": "VI kind, distinct from filename extensions and RSRC file-kind tags.", "values": [["4", "Global VI"], ["11", "Polymorphic VI"]], "valueNote": "Selected values used by the decoder; this is not an exhaustive enum."},
+        {"id": "remainder", "name": "Record remainder", "offset": 36, "sizeByRelease": {"6": 32, "7": 60, "10": 100, "14": 101}, "type": "partially described span", "description": "The remainder up to the nominal size; internal fields are not invented here.", "opaque": true, "values": [], "valueNote": "A size difference does not prove the entire interval was newly introduced."}
+      ]
+    },
+    {
+      "id": "BDPW", "title": "Password metadata", "kind": "block", "coordinate": "decoded section payload",
+      "description": "A peer resource block containing a documented sequence of 16-byte digest chunks.",
+      "coverage": "Decision 0050 records hash_2 from LabVIEW 8.0. The sequence below is a reference layout, not every shape accepted by the reader.",
+      "totalByRelease": {"6": "32 bytes", "7": "32 bytes", "10": "48 bytes", "14": "48 bytes"},
+      "note": "No passwords or actual file digests are shown. The hash formulas depend on other records.",
+      "sources": ["lv-file-format/src/blocks.rs", "lv-file-format/src/password_hash.rs", "docs/decisions/0050-shared-labview-format-crate.md"],
+      "fields": [
+        {"id": "password", "name": "password_md5", "offset": 0, "size": 16, "type": "16-byte digest", "description": "Password digest, the first chunk.", "values": [], "valueNote": "A computed digest, not an enum. No actual password data is shown."},
+        {"id": "hash1", "name": "hash_1", "offset": 16, "size": 16, "type": "16-byte digest", "description": "Integrity hash involving password metadata, library names, the complete raw LVSR record and salt.", "values": [], "valueNote": "The complete LVSR includes any bytes beyond its nominal documented size."},
+        {"id": "hash2", "name": "hash_2", "offset": 32, "size": 16, "since": 8, "type": "16-byte digest", "description": "Additional hash documented from LabVIEW 8.0.", "values": [], "valueNote": "Reference-derived version condition: >= 8.0."}
+      ]
+    },
+    {
+      "id": "STRG", "title": "Description strings", "kind": "block", "coordinate": "decoded section payload",
+      "description": "The first description string in the section.",
+      "coverage": "The selected snapshots all use the >= 4.0 decoder branch. The older layout is not included.",
+      "total": "4 + N bytes for first string",
+      "note": "This does not imply the complete section ends after the first string. Widths are schematic, not to scale.",
+      "sources": ["lv-file-format/src/blocks.rs"],
+      "fields": [
+        {"id": "length", "name": "length", "offset": 0, "size": 4, "type": "u32", "description": "Length in bytes of the following description.", "values": [["0", "Empty description"], ["5", "Five description bytes follow"]], "valueNote": "Illustrative lengths; available payload bytes constrain the actual value."},
+        {"id": "text", "name": "description", "offset": 4, "size": "N", "type": "byte sequence", "description": "The next N bytes contain description text.", "values": [["48 65 6C 6C 6F", "Illustrative bytes spelling Hello"]], "valueNote": "The example does not establish a universal text encoding."}
+      ]
+    },
+    {
+      "id": "FPHP", "title": "Front-panel heap", "kind": "heap", "coordinate": "unmapped",
+      "description": "A distinct heap identifier; this initial atlas does not document its byte grammar.",
+      "coverage": "Layout and historical applicability unverified. Do not copy version-b definitions onto this variant.",
+      "total": "Not documented", "note": "Shared purpose is not proof of identical encoding.",
+      "sources": ["docs/decisions/0050-shared-labview-format-crate.md"], "fields": []
+    },
+    {
+      "id": "BDHP", "title": "Block-diagram heap", "kind": "heap", "coordinate": "unmapped",
+      "description": "A distinct heap identifier; its exact record layout is not mapped here.",
+      "coverage": "Layout and historical applicability unverified. BDHP is not assumed to be BDHb.",
+      "total": "Not documented", "note": "Use BDHb for the separately documented version-b grammar.",
+      "sources": ["docs/decisions/0050-shared-labview-format-crate.md"], "fields": []
+    },
+    {
+      "id": "FPHb", "title": "Version-b front-panel heap", "kind": "heap", "coordinate": "heap node",
+      "description": "A scoped, variable-length node stream. Explore one grammar level at a time instead of one enormous byte strip.",
+      "coverage": "Current version-b reader contract; release-specific applicability is not established.",
+      "total": "One node / variable length", "note": "Offsets restart at each node. Tag and class meanings depend on scope.",
+      "sources": ["lv-file-format/src/heap.rs"], "layout": "heap-node",
+      "guide": [
+        ["Section envelope", "Zlib-decode the section, then validate and remove the four-byte heap-length prefix. The diagram begins inside that decoded stream."],
+        ["Scoped node stream", "Open pushes a scope; a leaf has no children; close must match the open tag. The same node grammar repeats at any depth."],
+        ["Class vocabulary / selected IDs", "18: front-panel DCO; 19: block-diagram constant DCO; 22: front-panel terminal; 27: diagram. These are not field tags or a full class schema."],
+        ["Field tags / selected IDs", "172: object flags; 283: type descriptor; 571: default data; 589: constant value. Per-class member layouts remain future documentation."]
+      ]
+    },
+    {
+      "id": "BDHb", "title": "Version-b block-diagram heap", "kind": "heap", "coordinate": "heap node",
+      "description": "A scoped node stream using the same documented version-b grammar as FPHb, with diagram-specific object semantics.",
+      "coverage": "Current version-b reader contract; release-specific applicability is not established.",
+      "total": "One node / variable length", "note": "The grammar is shared, not a claim that front-panel and diagram objects have identical fields.",
+      "sources": ["lv-file-format/src/heap.rs"], "layout": "heap-node",
+      "guide": [
+        ["Section envelope", "Zlib-decode the section, then validate and remove the four-byte heap-length prefix."],
+        ["Scoped node stream", "Open, leaf and matching close nodes form nested scopes. Document the repeated grammar once."],
+        ["Class and tag namespaces", "Class 27 means diagram; field tag 164 means node list. Equal numeric identifiers in different namespaces must not be conflated."]
+      ]
+    }
+  ]
+}

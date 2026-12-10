@@ -1,0 +1,75 @@
+{
+  "title": "LabVIEW Format Atlas",
+  "sourceBase": "https://github.com/felipefoz/wire-lint/blob/main/",
+  "notice": "Partial, evidence-backed documentation, not a complete or official LabVIEW specification. Reader support, observed layouts and historical applicability are separate claims. No files are loaded or parsed.",
+  "families": [
+    {
+      "id": "binary",
+      "label": "Binary / RSRC",
+      "representation": "Big-endian / RSRC",
+      "releases": [
+        {"id": "6", "label": "6.0.1"},
+        {"id": "7", "label": "7.1"},
+        {"id": "10", "label": "10.0 release"},
+        {"id": "14", "label": "14.0"}
+      ],
+      "defaultRelease": "14",
+      "defaultType": "vi",
+      "defaultStructure": "RSRC",
+      "baseTitle": "RSRC container",
+      "baseDescription": "The main binary file envelope. Headers describe the container; directory entries identify peer block types and point to indexed sections and their payloads. Heap objects live inside heap payloads, not around STRG or BDPW.",
+      "types": [
+        {
+          "id": "vi",
+          "label": ".vi / .vim / .vit",
+          "title": "VI family",
+          "description": "VIs, malleable VIs and VI templates share the VI/RSRC format. They are documented together; behavior and metadata differences need their own evidence.",
+          "specialization": "The reader recognizes LVIN and source-only sVIN as VI file-kind tags. Filename extensions and the LVSR viType field are separate concepts."
+        },
+        {
+          "id": "ctl",
+          "label": ".ctl",
+          "title": "Control / type definition",
+          "description": "Controls and type definitions share RSRC container machinery with the VI family, but have distinct file-kind tags and content semantics.",
+          "specialization": "The reader recognizes LVCC and source-only sVCC. A complete block-applicability matrix for controls is not documented here."
+        }
+      ]
+    },
+    {
+      "id": "xml",
+      "label": "XML",
+      "representation": "UTF-8 / native XML",
+      "releases": [
+        {"id": "24", "label": "24.0 context"},
+        {"id": "14", "label": "14.0 / not documented"}
+      ],
+      "defaultRelease": "24",
+      "defaultType": "lvlib",
+      "baseTitle": "Common XML vocabulary",
+      "baseDescription": "Native project, library and class files use root attributes, typed Property elements and Item elements. Common vocabulary does not prove a single identical schema or formal inheritance.",
+      "types": [
+        {
+          "id": "lvproj",
+          "label": ".lvproj",
+          "title": "Project document",
+          "description": "Element ownership, attributes and typed properties in native project XML.",
+          "specialization": "Root: Project. Description key: NI.Project.Description. Targets and other project-specific item types are outside this initial reference."
+        },
+        {
+          "id": "lvlib",
+          "label": ".lvlib",
+          "title": "Library document",
+          "description": "Native library XML, with owner properties and member items.",
+          "specialization": "Root: Library. Description key: NI.Lib.Description. Selected patterns are documented, not the complete library schema."
+        },
+        {
+          "id": "lvclass",
+          "label": ".lvclass",
+          "title": "Class document",
+          "description": "Native class XML, including nested XML and encoded binary property payloads.",
+          "specialization": "Root: LVClass. Reuses NI.Lib.Description and adds class metadata such as Geneology and FlattenedPrivateDataCTL."
+        }
+      ]
+    }
+  ]
+}

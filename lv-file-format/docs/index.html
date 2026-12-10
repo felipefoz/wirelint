@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive reference for LabVIEW RSRC and native XML file formats.">
+  <title>LabVIEW Format Atlas</title>
+  <style>:root{color-scheme:light;--bg:#f4f5f7;--ink:#202b3d;--muted:#657087;--line:#dfe4eb;--accent:#3759cb}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,sans-serif}
+button,select{font:inherit}button,summary{cursor:pointer}a{color:var(--accent)}
+button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #d78320;outline-offset:3px}
+header{background:#fff;border-bottom:1px solid var(--line);padding:19px 30px;display:flex;align-items:center;justify-content:space-between;gap:15px}
+.brand{display:flex;gap:12px;align-items:center}.logo{background:var(--ink);color:#fff;border-radius:10px;padding:7px 12px;font:700 21px monospace}
+.brand strong{font-size:17px}.brand small{display:block;color:var(--muted);font-size:12px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:20px;padding:3px 10px;font-size:11px;letter-spacing:.04em}
+main{padding:27px 32px 38px;max-width:1440px;margin:auto}.eyebrow{font-size:10px;font-weight:750;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+p{margin:7px 0 14px}code{font-family:ui-monospace,Consolas,monospace}.muted,.subtitle{color:var(--muted)}.subtitle{max-width:850px}
+.format-switch{display:flex;gap:6px;padding:5px;background:#e6e9f0;border-radius:10px;width:fit-content;margin-bottom:16px}
+.format-switch button{border:0;background:none;padding:11px 27px;border-radius:7px;font-weight:650;color:var(--muted)}
+.format-switch button[aria-pressed=true]{background:#fff;color:var(--accent);box-shadow:0 1px 5px #1d2b4015}
+.filetypes{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:21px}
+.filetypes button{background:transparent;border:1px solid var(--line);border-radius:6px;padding:6px 15px;color:var(--muted)}
+.filetypes button[aria-pressed=true]{color:#304eaf;border-color:#a9bae9;background:#eaf0ff;font-weight:650}
+.breadcrumb{font-size:12px;color:var(--muted);margin-bottom:18px}.heading{display:flex;justify-content:space-between;gap:20px;align-items:start}
+h1{font-size:29px;line-height:1.3;letter-spacing:-.03em;margin:4px 0 10px}h1 code{font-size:25px}
+.container{background:#fff;border:2px solid #b8c8ed;border-top:4px solid var(--accent);border-radius:9px;padding:18px 22px;margin:20px 0}
+.container h2{font-size:22px;margin:3px 0 7px}.container p{font-size:12px;color:var(--muted)}
+.container-map{display:grid;grid-template-columns:190px minmax(0,1fr);gap:22px;margin-top:18px}.container-map .eyebrow{margin-bottom:8px}
+.container-map button{display:block;width:100%;border:1px solid var(--line);border-radius:5px;background:#fafbfc;color:#405579;text-align:left;padding:8px 11px;font:12px/1.5 monospace;overflow-wrap:anywhere}
+.container-map button[aria-pressed=true]{border-color:var(--accent);background:#edf2ff;color:var(--accent);font-weight:650}
+.block-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:7px}
+.base-card{display:grid;grid-template-columns:1.1fr 1fr;gap:25px;border:1px solid var(--line);border-radius:9px;background:#fff;padding:18px 22px;margin-top:18px}
+.base-card h2{font-size:14px;margin:4px 0 7px}.base-card p{font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
+.toolbar{display:flex;align-items:end;gap:18px;background:#fff;border:1px solid var(--line);padding:16px 19px;border-radius:9px;margin:21px 0 17px;flex-wrap:wrap}
+label{font-size:11px;font-weight:650;color:var(--muted)}select{display:block;margin-top:5px;border:1px solid #ccd3df;border-radius:5px;background:#fff;color:var(--ink);padding:7px 28px 7px 10px;min-width:170px}
+#swap{border:1px solid var(--line);border-radius:5px;background:#fff;padding:7px 13px}#swap:disabled{opacity:.4;cursor:default}
+.toolbar-note{margin:0 0 4px auto;font-size:12px;color:var(--muted);max-width:280px}
+.notice{border-left:3px solid #c9943e;background:#fff8e9;padding:10px 14px;font-size:12px;color:#735327}
+.guide{border:1px solid var(--line);background:#fff;border-radius:8px;padding:15px 19px;margin-bottom:17px;font-size:12px}
+.guide h2{font-size:14px;margin:0 0 7px}.guide details{margin:8px 0}.guide details p{padding:7px 12px;background:#f6f7fa}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+.panel{background:#fff;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.panel-head{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}.panel-head h2{margin:0;font-size:14px}
+.layouts{padding:19px 20px 6px}.layout{margin-bottom:22px}.layout-title{font-size:12px;display:flex;justify-content:space-between;gap:10px;margin-bottom:9px}
+.layout-title span{color:var(--muted)}.ruler{font:10px monospace;color:var(--muted);padding-bottom:6px}
+.strip{display:flex;gap:3px;min-height:82px}
+.segment{min-width:0;flex-basis:0;border:1px solid #ccd8f4;border-radius:5px;background:#edf2ff;text-align:left;padding:8px 6px;color:#334c87;overflow-wrap:anywhere}
+.segment strong{font:600 10px/1.3 monospace;display:block}.segment small{display:block;font:10px monospace;margin-top:6px}
+.segment.opaque{color:#626b7c;border-color:#d9dde4;background:repeating-linear-gradient(135deg,#f0f1f4,#f0f1f4 5px,#e8ebef 5px,#e8ebef 6px)}
+.segment.changed{background:#f1e9fb;border-color:#d5b9ef;color:#70459a}
+.segment[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px;z-index:1}
+.diagram-note{font-size:11px;color:var(--muted)}
+.comparison{margin:0 20px 18px;padding:10px 13px;background:#eef2ff;border-radius:6px;font-size:12px;color:#3e5187}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);background:#fafbfc;font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding:9px 14px}
+td{padding:10px 14px;border-top:1px solid #edf0f4}tr.selected{background:#f1f4ff}
+td button{border:0;background:none;color:var(--accent);padding:0;text-align:left;font:inherit}
+.detail{padding:18px 20px}.detail h3{margin:5px 0 13px;font:650 18px/1.4 monospace;overflow-wrap:anywhere}
+.detail p{font-size:12px}.badge{display:inline-block;font-size:10px;padding:2px 7px;border-radius:4px;background:#edf2ff;color:#3e599f;margin-bottom:11px}
+.badge.uncertain{background:#fff0d6;color:#805c24}dl{font-size:12px;margin:0 0 18px}dt{color:var(--muted);margin-top:9px}
+dd{margin:0;font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.detail-section{border-top:1px solid var(--line);padding-top:14px;margin-top:17px}
+.detail-section h4{font-size:11px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.detail-section ul{padding-left:17px;font-size:12px;overflow-wrap:anywhere}
+.values{border:1px solid #d5dff5;background:#f7f9ff;border-radius:6px;padding:11px;margin:15px 0}
+.values h4{margin:0 0 9px;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.values table{table-layout:fixed}.values td{padding:6px 4px;vertical-align:top;overflow-wrap:anywhere}.values td:first-child{width:42%;font-family:monospace}
+.values p{font-size:11px;margin:7px 0 0;color:var(--muted)}
+.bit-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin:10px 0}
+.bit{font:10px monospace;border:1px solid var(--line);background:#f5f6f8;border-radius:3px;text-align:center;padding:5px 0}
+.bit.known{background:#e2eaff;border-color:#aabde9;color:#2444a0}.bit.disputed{background:#fff0d6;border-color:#d8b576;color:#805c24}
+.xml-tree{display:flex;flex-direction:column;gap:4px;padding-bottom:17px}
+.xml-node{border:1px solid var(--line);background:#fafbfc;color:var(--ink);border-radius:5px;text-align:left;padding:9px 12px;font:12px/1.5 monospace;overflow-wrap:anywhere}
+.xml-node small{display:block;color:var(--muted);font:11px/1.5 system-ui,sans-serif}
+.xml-node[aria-pressed=true],.xml-line[aria-pressed=true]{border-color:var(--accent);background:#eef2ff;color:#304eaf}
+.example{margin:0 20px 20px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.example h3{margin:0;padding:10px 12px;font-size:12px;background:#fafbfc}.xml-code{padding:9px;overflow-x:auto;background:#fcfcfe}
+.xml-line{display:block;border:1px solid transparent;text-align:left;background:none;color:#405579;white-space:pre;font:11px/1.8 monospace;min-width:100%;padding:0 5px}
+.empty{padding:17px;background:#f8f6f1;color:#755e36;font-size:12px}.example-note{margin:0;padding:10px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--line)}
+.about{margin-top:20px;font-size:12px;color:var(--muted)}footer{font-size:11px;color:var(--muted);margin-top:18px}.error{background:#fff0ed;border:2px solid #ad3928;padding:15px;color:#8e2718}
+@media(min-width:1450px){.segment strong{font-size:12px}}
+@media(max-width:1150px){.columns{grid-template-columns:minmax(0,1fr)}.detail{max-width:800px}.toolbar-note{margin-left:0}}
+@media(max-width:700px){header{padding:15px}main{padding:20px 14px}.heading{display:block}h1{font-size:23px}h1 code{font-size:21px}.toolbar{gap:10px}.toolbar-note{display:none}.segment strong{font-size:9px}.layouts{padding:14px 10px}.panel-head{flex-wrap:wrap}.base-card,.container-map{grid-template-columns:1fr;gap:18px}.container{padding:15px}.block-list{grid-template-columns:1fr}.format-switch{width:100%}.format-switch button{flex:1;padding:10px}.filetypes{gap:6px}}
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="logo" aria-hidden="true">Lv</span><div><strong>Format Atlas</strong><small>LabVIEW file formats / interactive reference</small></div></div>
+    <span class="pill">PARTIAL REFERENCE</span>
+  </header>
+  <main>
+    <noscript><p class="error">Enable JavaScript to navigate this offline documentation. No files are uploaded or parsed.</p></noscript>
+    <p id="error" class="error" role="alert" hidden></p>
+    <nav id="families" class="format-switch" aria-label="Format family"></nav>
+    <div id="types" class="filetypes" role="group" aria-label="File type"></div>
+    <p id="breadcrumb" class="breadcrumb"></p>
+    <div class="heading"><div><div class="eyebrow">File type reference</div><h1><code id="file-label"></code> <span id="file-title"></span></h1><p id="description" class="subtitle"></p></div><span id="representation" class="pill"></span></div>
+    <section id="container" class="container" aria-labelledby="container-title">
+      <div class="eyebrow">Main binary file structure</div>
+      <h2 id="container-title"></h2>
+      <p id="container-description"></p>
+      <div class="container-map">
+        <div><div class="eyebrow">Container headers</div><div id="headers"></div></div>
+        <div><div class="eyebrow">Block directory / peer resource block types</div><div id="blocks" class="block-list" role="group" aria-label="Peer RSRC block types"></div><p class="muted">Each block has indexed sections; each section carries a payload. Partial catalog, not physical byte order or a required block list.</p></div>
+      </div>
+    </section>
+    <section class="base-card" aria-label="Shared base and file type differences">
+      <div><div class="eyebrow">Shared format base</div><h2 id="base-title"></h2><p id="base-description"></p></div>
+      <div><div class="eyebrow">File type specialization</div><h2 id="type-title"></h2><p id="type-description"></p></div>
+    </section>
+    <div class="toolbar">
+      <label>Release context<select id="release" data-key="release"></select></label>
+      <button id="swap" data-action="swap" data-key="swap" aria-label="Swap selected and comparison releases">Swap</button>
+      <label>Compare with<select id="compare" data-key="compare"></select></label>
+      <p class="toolbar-note">Comparison is optional. Undocumented releases and differences are never inferred.</p>
+    </div>
+    <p id="notice" class="notice"></p>
+    <p id="structure-description" class="subtitle"></p>
+    <section id="guide" class="guide" aria-label="Large heap documentation" hidden></section>
+    <div class="columns">
+      <section class="panel" aria-labelledby="layout-title">
+        <div class="panel-head"><h2 id="layout-title"></h2><span id="layout-scope" class="eyebrow"></span></div>
+        <div id="layouts" class="layouts"></div>
+        <p id="comparison" class="comparison" role="status" aria-live="polite"></p>
+        <section id="example" class="example" aria-label="Annotated XML example" hidden></section>
+        <div class="table-wrap"><table aria-label="Documented fields"><thead><tr id="field-headings"></tr></thead><tbody id="fields"></tbody></table></div>
+      </section>
+      <aside class="panel" aria-labelledby="notebook-title">
+        <div class="panel-head"><h2 id="notebook-title"></h2><span class="eyebrow">Select a field</span></div>
+        <div id="detail" class="detail" aria-live="polite"></div>
+      </aside>
+    </div>
+    <details class="about" data-remember="about"><summary>Scope, evidence and attribution</summary>
+      <p>This atlas documents selected layouts, not an official or complete specification. Current implementation behavior, fixture observations and verified release applicability are different claims. An opaque region means not described here, not necessarily unknown to other references.</p>
+      <p>Diagrams are schematic, not to scale. XML snippets are authored illustrations, not loaded files. Ellipses stand for omitted content. Historical knowledge gaps stay visible instead of borrowing the nearest known schema.</p>
+      <p>Format research and attribution follow the project's decision records and third-party notices. Source links open the repository and require a network connection; navigation and all documentation content work offline.</p>
+      <ul id="references"></ul>
+    </details>
+    <footer id="footer"></footer>
+  </main>
+  <script id="atlas-data" type="application/json">{"catalog":{"title":"LabVIEW Format Atlas","sourceBase":"https://github.com/felipefoz/wire-lint/blob/main/","notice":"Partial, evidence-backed documentation, not a complete or official LabVIEW specification. Reader support, observed layouts and historical applicability are separate claims. No files are loaded or parsed.","families":[{"id":"binary","label":"Binary / RSRC","representation":"Big-endian / RSRC","releases":[{"id":"6","label":"6.0.1"},{"id":"7","label":"7.1"},{"id":"10","label":"10.0 release"},{"id":"14","label":"14.0"}],"defaultRelease":"14","defaultType":"vi","defaultStructure":"RSRC","baseTitle":"RSRC container","baseDescription":"The main binary file envelope. Headers describe the container; directory entries identify peer block types and point to indexed sections and their payloads. Heap objects live inside heap payloads, not around STRG or BDPW.","types":[{"id":"vi","label":".vi / .vim / .vit","title":"VI family","description":"VIs, malleable VIs and VI templates share the VI/RSRC format. They are documented together; behavior and metadata differences need their own evidence.","specialization":"The reader recognizes LVIN and source-only sVIN as VI file-kind tags. Filename extensions and the LVSR viType field are separate concepts."},{"id":"ctl","label":".ctl","title":"Control / type definition","description":"Controls and type definitions share RSRC container machinery with the VI family, but have distinct file-kind tags and content semantics.","specialization":"The reader recognizes LVCC and source-only sVCC. A complete block-applicability matrix for controls is not documented here."}]},{"id":"xml","label":"XML","representation":"UTF-8 / native XML","releases":[{"id":"24","label":"24.0 context"},{"id":"14","label":"14.0 / not documented"}],"defaultRelease":"24","defaultType":"lvlib","baseTitle":"Common XML vocabulary","baseDescription":"Native project, library and class files use root attributes, typed Property elements and Item elements. Common vocabulary does not prove a single identical schema or formal inheritance.","types":[{"id":"lvproj","label":".lvproj","title":"Project document","description":"Element ownership, attributes and typed properties in native project XML.","specialization":"Root: Project. Description key: NI.Project.Description. Targets and other project-specific item types are outside this initial reference."},{"id":"lvlib","label":".lvlib","title":"Library document","description":"Native library XML, with owner properties and member items.","specialization":"Root: Library. Description key: NI.Lib.Description. Selected patterns are documented, not the complete library schema."},{"id":"lvclass","label":".lvclass","title":"Class document","description":"Native class XML, including nested XML and encoded binary property payloads.","specialization":"Root: LVClass. Reuses NI.Lib.Description and adds class metadata such as Geneology and FlattenedPrivateDataCTL."}]}]},"binary":{"layouts":{"heap-node":{"fields":[{"id":"header","name":"node header","offset":0,"size":2,"type":"packed header","description":"Two bytes encode size mode, the attribute-presence flag, scope and a compact tag.","values":[["scope 0 / 1 / 2","Open / leaf / close"],["scope 3","Unsupported by this reader"],["size 0 or 7","No payload bytes"],["size 1..4","Fixed payload byte count"],["size 6","Variable-length count follows"],["size 5","Unsupported by this reader"]],"valueNote":"Version-b reader contract, not an exhaustive cross-version format specification."},{"id":"tag","name":"extended tag","offset":"after header","size":"0 or 4","type":"conditional i32","description":"If the compact raw tag is 1023, read a signed 32-bit tag. Otherwise the decoded tag is raw_tag - 31.","values":[["raw tag 1023","Following i32 contains the tag"],["other raw tag","Subtract 31"]],"valueNote":"Tag IDs are not class IDs."},{"id":"attributes","name":"attributes","offset":"after tag","size":"variable","type":"conditional attribute list","description":"When the attribute flag is set, a variable-length count and attribute ID/value pairs follow.","values":[["attribute ID -2","Class"],["attribute ID -3","UID"]],"valueNote":"Attribute IDs, class IDs, field tags and object UIDs are separate namespaces."},{"id":"content","name":"content","offset":"after attributes / optional length","size":"N","type":"byte sequence","description":"The size mode determines content length. Meaning depends on the tag, class and containing scope.","values":[["N bytes","Payload interpreted in its node context"]],"valueNote":"Do not infer a payload encoding from its length alone."}]}},"structures":[{"id":"RSRC","title":"Container header","kind":"header","coordinate":"header","description":"The shared format-3 container header. Follow the block directory to indexed sections and their payload definitions.","coverage":"Supported container format 3. Historical differences between application releases are not established by this view.","total":"32-byte header","note":"Offsets restart at each header in the chain. This is not a map of the entire file's physical byte order.","sources":["lv-file-format/src/rsrc.rs"],"fields":[{"id":"signature","name":"signature","offset":0,"size":6,"type":"6-byte signature","description":"RSRC followed by CR and LF.","values":[["52 53 52 43 0D 0A","RSRC + CR LF"]],"valueNote":"Signature accepted by the current format-3 reader."},{"id":"format","name":"format","offset":6,"size":2,"type":"u16","description":"Container format version, not the LabVIEW application version.","values":[["3","Supported container format"]],"valueNote":"Other historical variants are not described here."},{"id":"filetype","name":"file type","offset":8,"size":4,"type":"FourCC","description":"Resource file kind recorded inside the header.","values":[["LVIN","VI"],["sVIN","Source-only VI"],["LVCC","Control / typedef"],["sVCC","Source-only control / typedef"]],"valueNote":"Values supported by the current reader; the filename extension is a separate concept."},{"id":"creator","name":"creator","offset":12,"size":4,"type":"FourCC","description":"Creator signature accepted by the current reader.","values":[["LBVW","LabVIEW creator"]],"valueNote":"Not a complete historical creator catalog."},{"id":"infoOffset","name":"info offset","offset":16,"size":4,"type":"u32 / file offset","description":"Points to the next header; the final header points to itself.","values":[],"valueNote":"Unsigned file offset constrained by the header-chain validation."},{"id":"infoSize","name":"info size","offset":20,"size":4,"type":"u32 / byte count","description":"Size of the information region beginning at the final header.","values":[],"valueNote":"A byte count, not an enum."},{"id":"dataOffset","name":"data offset","offset":24,"size":4,"type":"u32 / file offset","description":"Start of the resource data region.","values":[["32 (0x20)","Required by the optional strict mode"]],"valueNote":"The non-strict reader allows other valid offsets; 32 is not an unconditional format assertion."},{"id":"dataSize","name":"data size","offset":28,"size":4,"type":"u32 / byte count","description":"Size of the resource data region.","values":[],"valueNote":"A bounded byte count; strict mode additionally requires four-byte alignment."}]},{"id":"LVSR","title":"Save record","kind":"block","coordinate":"decoded section payload","description":"Version information, execution flags and VI metadata. Only selected leading fields are mapped.","coverage":"Leading offsets come from the current decoder. Nominal historical sizes are reference-derived, not freshly measured.","totalByRelease":{"6":"68 bytes nominal","7":"96 bytes nominal","10":"136 bytes nominal","14":"137 bytes nominal"},"note":"Additional trailing bytes can exist beyond the nominal size and must be preserved. Hatched regions are not described here, not necessarily unknown to other references.","sources":["lv-file-format/src/blocks.rs","lv-file-format/src/version.rs","docs/decisions/0050-shared-labview-format-crate.md"],"fields":[{"id":"version","name":"version","offset":0,"size":4,"type":"packed u32","description":"Packed major, minor, bugfix, stage and build fields.","values":[["0x21008000","21.0 release, build 0"],["0x21019234","21.0.1 release, build 1234"]],"valueNote":"Illustrative words from version.rs tests, independent of the selected release context."},{"id":"exec","name":"execFlags","offset":4,"size":4,"type":"u32 / flags","description":"Execution flags. Individual meanings are not assigned in this initial reference.","values":[],"valueNote":"Unlabelled bits must not be assumed reserved or zero."},{"id":"flags","name":"viFlags2","offset":8,"size":4,"type":"u32 / flags","description":"Selected flags interpreted by the current decoder.","bits":[{"bit":10,"label":"Separate compiled code"},{"bit":29,"label":"Automatic error handling"}],"values":[],"valueNote":"Flags combine. For each documented bit, 0 means clear and 1 means set. Introduction dates are not established here."},{"id":"gap","name":"Undescribed region","offset":12,"size":12,"type":"opaque span","description":"Interval between selected fields; not mapped here.","opaque":true,"values":[],"valueNote":"No value domain documented; do not assume zero-filled or reserved bytes."},{"id":"state","name":"instrState","offset":24,"size":4,"type":"u32 / flags","description":"The reader uses bit 9 for debugging and bit 29 for breakpoints.","bits":[{"bit":9,"label":"Debugging enabled"},{"bit":29,"label":"Breakpoints set","disputed":true}],"values":[],"valueNote":"0 means clear; 1 means set. Breakpoint interpretation is disputed between references.","note":"Decision 0050 records disagreement about breakpoint flags. This is a current implementation interpretation, not a settled cross-version specification."},{"id":"gap2","name":"Undescribed region","offset":28,"size":6,"type":"opaque span","description":"Interval not mapped in this reference.","opaque":true,"values":[],"valueNote":"No documented value domain."},{"id":"type","name":"viType","offset":34,"size":2,"type":"u16","description":"VI kind, distinct from filename extensions and RSRC file-kind tags.","values":[["4","Global VI"],["11","Polymorphic VI"]],"valueNote":"Selected values used by the decoder; this is not an exhaustive enum."},{"id":"remainder","name":"Record remainder","offset":36,"sizeByRelease":{"6":32,"7":60,"10":100,"14":101},"type":"partially described span","description":"The remainder up to the nominal size; internal fields are not invented here.","opaque":true,"values":[],"valueNote":"A size difference does not prove the entire interval was newly introduced."}]},{"id":"BDPW","title":"Password metadata","kind":"block","coordinate":"decoded section payload","description":"A peer resource block containing a documented sequence of 16-byte digest chunks.","coverage":"Decision 0050 records hash_2 from LabVIEW 8.0. The sequence below is a reference layout, not every shape accepted by the reader.","totalByRelease":{"6":"32 bytes","7":"32 bytes","10":"48 bytes","14":"48 bytes"},"note":"No passwords or actual file digests are shown. The hash formulas depend on other records.","sources":["lv-file-format/src/blocks.rs","lv-file-format/src/password_hash.rs","docs/decisions/0050-shared-labview-format-crate.md"],"fields":[{"id":"password","name":"password_md5","offset":0,"size":16,"type":"16-byte digest","description":"Password digest, the first chunk.","values":[],"valueNote":"A computed digest, not an enum. No actual password data is shown."},{"id":"hash1","name":"hash_1","offset":16,"size":16,"type":"16-byte digest","description":"Integrity hash involving password metadata, library names, the complete raw LVSR record and salt.","values":[],"valueNote":"The complete LVSR includes any bytes beyond its nominal documented size."},{"id":"hash2","name":"hash_2","offset":32,"size":16,"since":8,"type":"16-byte digest","description":"Additional hash documented from LabVIEW 8.0.","values":[],"valueNote":"Reference-derived version condition: >= 8.0."}]},{"id":"STRG","title":"Description strings","kind":"block","coordinate":"decoded section payload","description":"The first description string in the section.","coverage":"The selected snapshots all use the >= 4.0 decoder branch. The older layout is not included.","total":"4 + N bytes for first string","note":"This does not imply the complete section ends after the first string. Widths are schematic, not to scale.","sources":["lv-file-format/src/blocks.rs"],"fields":[{"id":"length","name":"length","offset":0,"size":4,"type":"u32","description":"Length in bytes of the following description.","values":[["0","Empty description"],["5","Five description bytes follow"]],"valueNote":"Illustrative lengths; available payload bytes constrain the actual value."},{"id":"text","name":"description","offset":4,"size":"N","type":"byte sequence","description":"The next N bytes contain description text.","values":[["48 65 6C 6C 6F","Illustrative bytes spelling Hello"]],"valueNote":"The example does not establish a universal text encoding."}]},{"id":"FPHP","title":"Front-panel heap","kind":"heap","coordinate":"unmapped","description":"A distinct heap identifier; this initial atlas does not document its byte grammar.","coverage":"Layout and historical applicability unverified. Do not copy version-b definitions onto this variant.","total":"Not documented","note":"Shared purpose is not proof of identical encoding.","sources":["docs/decisions/0050-shared-labview-format-crate.md"],"fields":[]},{"id":"BDHP","title":"Block-diagram heap","kind":"heap","coordinate":"unmapped","description":"A distinct heap identifier; its exact record layout is not mapped here.","coverage":"Layout and historical applicability unverified. BDHP is not assumed to be BDHb.","total":"Not documented","note":"Use BDHb for the separately documented version-b grammar.","sources":["docs/decisions/0050-shared-labview-format-crate.md"],"fields":[]},{"id":"FPHb","title":"Version-b front-panel heap","kind":"heap","coordinate":"heap node","description":"A scoped, variable-length node stream. Explore one grammar level at a time instead of one enormous byte strip.","coverage":"Current version-b reader contract; release-specific applicability is not established.","total":"One node / variable length","note":"Offsets restart at each node. Tag and class meanings depend on scope.","sources":["lv-file-format/src/heap.rs"],"layout":"heap-node","guide":[["Section envelope","Zlib-decode the section, then validate and remove the four-byte heap-length prefix. The diagram begins inside that decoded stream."],["Scoped node stream","Open pushes a scope; a leaf has no children; close must match the open tag. The same node grammar repeats at any depth."],["Class vocabulary / selected IDs","18: front-panel DCO; 19: block-diagram constant DCO; 22: front-panel terminal; 27: diagram. These are not field tags or a full class schema."],["Field tags / selected IDs","172: object flags; 283: type descriptor; 571: default data; 589: constant value. Per-class member layouts remain future documentation."]]},{"id":"BDHb","title":"Version-b block-diagram heap","kind":"heap","coordinate":"heap node","description":"A scoped node stream using the same documented version-b grammar as FPHb, with diagram-specific object semantics.","coverage":"Current version-b reader contract; release-specific applicability is not established.","total":"One node / variable length","note":"The grammar is shared, not a claim that front-panel and diagram objects have identical fields.","sources":["lv-file-format/src/heap.rs"],"layout":"heap-node","guide":[["Section envelope","Zlib-decode the section, then validate and remove the four-byte heap-length prefix."],["Scoped node stream","Open, leaf and matching close nodes form nested scopes. Document the repeated grammar once."],["Class and tag namespaces","Class 27 means diagram; field tag 164 means node list. Equal numeric identifiers in different namespaces must not be conflated."]]}]},"xml":{"coverage":"Current reader contracts and selected observations, not an XSD or a verified historical schema. Missing release evidence does not mean unchanged structure.","sources":["lv-file-format/src/xml.rs"],"fields":[{"id":"root","name":"\u003c{root}>","path":"/{root}","type":"element","scope":"Document root","depth":0,"origin":"File-type-specific root","description":"The filename extension selects the expected root element. parse() rejects a different root name.","rule":"One document root","values":[["\u003c{root}>","Root for .{id}"]],"valueNote":"A shared XML vocabulary does not imply a shared root tag."},{"id":"stamp","name":"@LVVersion","path":"/{root}/@LVVersion","type":"hexadecimal attribute","scope":"Root attribute","depth":1,"origin":"Common vocabulary","description":"The reader decodes 7 or 8 hexadecimal digits as the packed LabVIEW version, not a decimal year or schema revision.","rule":"Required by version(), not by parse()","values":[["24008000","24.0 release"]],"valueNote":"A document can parse without this attribute, but requesting its version then returns an error."},{"id":"description","name":"Property / {descriptionKey}","path":"/{root}/Property[@Name=\"{descriptionKey}\"]","type":"Property Type=\"Str\"","scope":"Direct child of root","depth":1,"origin":"File-type-specific property name","description":"Owner description text. A matching property inside Item does not describe the owner.","rule":"Optional; duplicates rejected by description()","values":[["Example owner description.","Illustrative text"]],"valueNote":"The accessor requires Type=\"Str\", rejects nested elements and preserves text whitespace."},{"id":"source","name":"Property / NI.LV.All.SourceOnly","path":"/{root}/Property[@Name=\"NI.LV.All.SourceOnly\"]","type":"Property Type=\"Bool\"","scope":"Direct child of root","depth":1,"origin":"Common vocabulary","description":"The accessor trims whitespace and accepts lowercase true or false. Absence is distinct from false.","rule":"Optional; duplicates rejected by source_only()","values":[["true","Source-only enabled"],["false","Source-only disabled"],["property absent","No saved value"]],"valueNote":"Nested elements, other spellings and an incorrect Type are rejected by this accessor."},{"id":"item","name":"Item / Type=\"VI\"","path":"/{root}//Item[@Type=\"VI\"]/@URL","type":"Item with URL attribute","scope":"Descendant items, including nested items","depth":1,"origin":"Common vocabulary","description":"The member accessor searches descendant VI items. An absent URL is skipped; an empty or whitespace-only URL is rejected. URL text is returned unchanged.","rule":"Zero or more saved member URLs","values":[["../Member.vi","Illustrative member URL"],["URL absent","Skipped by this accessor"],["URL=\"\"","Rejected by this accessor"]],"valueNote":"Item Type=\"VI\" can also reference a control. This accessor establishes no general path-resolution policy."},{"id":"nested","name":"Item / Property","path":"/{root}//Item/Property","type":"item-scoped metadata","scope":"Inside Item, not the owner root","depth":2,"origin":"Common vocabulary","description":"Properties with the same element name can have different owners. Documentation needs paths and scope, not only property names.","rule":"Not owner metadata","values":[],"valueNote":"This is a scope illustration, not a complete set of item properties."}],"example":[["root","\u003c{root} LVVersion=\"24008000\">"],["description","  \u003cProperty Name=\"{descriptionKey}\" Type=\"Str\">"],["description","    Example owner description."],["description","  \u003c/Property>"],["source","  \u003cProperty Name=\"NI.LV.All.SourceOnly\" Type=\"Bool\">true\u003c/Property>"],["item","  \u003cItem Name=\"Member.vi\" Type=\"VI\" URL=\"../Member.vi\"/>"]],"kinds":[{"id":"lvproj","root":"Project","descriptionKey":"NI.Project.Description","releaseEvidence":{"24":"Reader-level documentation only; a release-specific project sample has not been verified."},"sources":[],"fields":[],"example":[]},{"id":"lvlib","root":"Library","descriptionKey":"NI.Lib.Description","releaseEvidence":{"24":"Selected patterns observed in a fixture with LVVersion=\"24008000\"; not a complete release schema."},"sources":["tests/fixtures/quality/support/control-neutral/FixtureLibrary.lvlib"],"fields":[],"example":[]},{"id":"lvclass","root":"LVClass","descriptionKey":"NI.Lib.Description","releaseEvidence":{"24":"Class metadata and encoded payloads observed in a fixture with LVVersion=\"24008000\"; not a complete release schema."},"sources":["tests/fixtures/quality/support/class-neutral/FixtureClass.lvclass"],"fields":[{"id":"geneology","name":"Property / NI.LVClass.Geneology","path":"/{root}/Property[@Name=\"NI.LVClass.Geneology\"]","type":"Property Type=\"Xml\"","scope":"Direct child of class root","depth":1,"origin":"Class-specific","description":"The reader detects nonempty mutation-history content but does not decode its inner history format.","rule":"Element or non-whitespace text counts as content","values":[["Type=\"Xml\" + child element","Nonempty history content"],["empty content","Does not count as mutation history"]],"valueNote":"Geneology is the actual property spelling. Nested XML can still carry encoded values."},{"id":"private","name":"Property / NI.LVClass.FlattenedPrivateDataCTL","path":"/{root}/Property[@Name=\"NI.LVClass.FlattenedPrivateDataCTL\"]","type":"Property Type=\"Bin\"","scope":"Direct child of class root","depth":1,"origin":"Class-specific","description":"An encoded binary payload inside an XML property. Its outer envelope and inner binary layout need separate documentation.","rule":"Observed property; payload not decoded","opaque":true,"values":[],"valueNote":"Encoding algorithm and decoded layout are not asserted in this initial atlas."}],"example":[["geneology","  \u003cProperty Name=\"NI.LVClass.Geneology\" Type=\"Xml\">"],["geneology","    \u003cString>\u003cName/>\u003cVal>...\u003c/Val>\u003c/String>"],["geneology","  \u003c/Property>"],["private","  \u003cProperty Name=\"NI.LVClass.FlattenedPrivateDataCTL\" Type=\"Bin\">"],["private","    ... encoded payload omitted ..."],["private","  \u003c/Property>"]]}]}}</script>
+  <script>/* Render curated definitions only. No binary/XML parser or runtime asset loading. */
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+addEventListener('error', (event) => {
+  $('error').hidden = false;
+  $('error').textContent = `Atlas error: ${event.message}`;
+});
+const atlas = JSON.parse($('atlas-data').textContent);
+const families = new Map(atlas.catalog.families.map((family) => [family.id, family]));
+const structures = new Map(atlas.binary.structures.map((structure) => [structure.id, structure]));
+const xmlKinds = new Map(atlas.xml.kinds.map((kind) => [kind.id, kind]));
+const states = Object.fromEntries(atlas.catalog.families.map((family) => [family.id, {
+  type: family.defaultType, release: family.defaultRelease, compare: '',
+  structure: family.defaultStructure, selected: family.id === 'binary' ? 'filetype' : 'description',
+}]));
+let activeFamily = 'binary';
+const state = () => states[activeFamily];
+const family = () => families.get(activeFamily);
+const offset = (value) => typeof value === 'number'
+  ? `0x${value.toString(16).toUpperCase().padStart(2, '0')}` : value;
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function button(text, action, id, key) {
+  const element = node('button', '', text);
+  element.type = 'button';
+  element.dataset.action = action;
+  element.dataset.id = id;
+  element.dataset.key = key || `${action}-${id}`;
+  return element;
+}
+
+function sourceList(paths) {
+  const list = node('ul');
+  for (const path of paths) {
+    const item = node('li');
+    const link = node('a', '', path);
+    link.href = new URL(path.split('/').map(encodeURIComponent).join('/'),
+      atlas.catalog.sourceBase).href;
+    item.append(link);
+    list.append(item);
+  }
+  return list;
+}
+
+function section(parent, title, text) {
+  const element = node('section', 'detail-section');
+  element.append(node('h4', '', title), node('p', '', text));
+  parent.append(element);
+  return element;
+}
+
+function values(parent, field) {
+  const element = node('section', 'values');
+  element.append(node('h4', '', 'Possible values / examples'));
+  const rows = [...field.values];
+  for (const bit of field.bits || []) {
+    rows.push([`bit ${bit.bit}: 0 / 1`,
+      `${bit.label}: clear / set${bit.disputed ? ' (disputed)' : ''}`]);
+  }
+  if (rows.length) {
+    const table = node('table');
+    table.setAttribute('aria-label', 'Possible values and meanings');
+    const body = node('tbody');
+    for (const row of rows) {
+      const tr = node('tr');
+      row.forEach((value) => tr.append(node('td', '', value)));
+      body.append(tr);
+    }
+    table.append(body);
+    element.append(table);
+  }
+  element.append(node('p', '', field.valueNote));
+  parent.append(element);
+}
+
+function notebook(field, metadata, sources, coverage, label) {
+  const detail = $('detail');
+  detail.replaceChildren(node('div', 'eyebrow', label), node('h3', '', field.name));
+  const disputed = (field.bits || []).some((bit) => bit.disputed);
+  detail.append(node('span', `badge${field.opaque || disputed ? ' uncertain' : ''}`,
+    field.opaque ? 'Not fully described' : disputed ? 'Conflicting evidence' : 'Curated reference'));
+  detail.append(node('p', '', field.description));
+  const dl = node('dl');
+  for (const [key, value] of metadata) dl.append(node('dt', '', key), node('dd', '', value));
+  detail.append(dl);
+  values(detail, field);
+  if (field.bits) {
+    const bits = section(detail, 'Bit map / high to low', 'Unlabelled bits are not assumed reserved or zero.');
+    const grid = node('div', 'bit-grid');
+    for (let i = 31; i >= 0; i--) {
+      const bit = field.bits.find((item) => item.bit === i);
+      const cell = node('span', `bit${bit ? ' known' : ''}${bit?.disputed ? ' disputed' : ''}`, i);
+      cell.title = bit ? `${bit.label}${bit.disputed ? ' (disputed)' : ''}` : 'Not described here';
+      grid.append(cell);
+    }
+    bits.append(grid);
+  }
+  if (field.note) section(detail, 'Caveat / open question', field.note);
+  section(detail, 'Coverage and release evidence', coverage);
+  section(detail, 'Sources', 'Repository links; format attribution is in the third-party notices.')
+    .append(sourceList(sources));
+}
+
+function fieldTable(headings, rows) {
+  $('field-headings').replaceChildren(...headings.map((heading) => node('th', '', heading)));
+  $('fields').replaceChildren();
+  for (const { field, cells } of rows) {
+    const tr = node('tr', field.id === state().selected ? 'selected' : '');
+    for (let i = 0; i < cells.length; i++) {
+      const td = node('td');
+      if (i === 1) td.append(button(cells[i], 'field', field.id, `table-${field.id}`));
+      else td.textContent = cells[i];
+      tr.append(td);
+    }
+    $('fields').append(tr);
+  }
+}
+
+function resolveFields(structure, release) {
+  const fields = structure.layout
+    ? atlas.binary.layouts[structure.layout].fields : structure.fields;
+  return fields.filter((field) => field.since === undefined || Number(release) >= field.since)
+    .map((field) => ({ ...field, size: field.sizeByRelease ? field.sizeByRelease[release] : field.size }));
+}
+
+const differs = (field, peers) => {
+  const peer = peers.find((item) => item.id === field.id);
+  return !peer || peer.size !== field.size || peer.offset !== field.offset;
+};
+
+function byteLayout(structure, release, comparison, peers) {
+  const layout = node('div', 'layout');
+  const title = node('div', 'layout-title');
+  title.append(node('strong', '', `${family().releases.find((item) => item.id === release).label}${comparison ? ' / comparison' : ''}`),
+    node('span', '', structure.totalByRelease ? structure.totalByRelease[release] : structure.total));
+  const strip = node('div', 'strip');
+  for (const field of resolveFields(structure, release)) {
+    const element = button('', 'field', field.id, `${comparison ? 'compare' : 'diagram'}-${field.id}`);
+    element.className = `segment${field.opaque ? ' opaque' : ''}${peers && differs(field, peers) ? ' changed' : ''}`;
+    element.style.flexGrow = typeof field.size === 'number' ? Math.max(1.7, Math.sqrt(field.size)) : 4;
+    element.setAttribute('aria-pressed', String(field.id === state().selected));
+    element.setAttribute('aria-label', `${field.name}, offset ${offset(field.offset)}, ${field.size} bytes${comparison ? ', comparison' : ''}`);
+    element.append(node('strong', '', field.name), node('small', '', `${field.size} B`));
+    strip.append(element);
+  }
+  layout.append(title, node('div', 'ruler', `${structure.coordinate} + 0 / schematic, not to scale`), strip);
+  return layout;
+}
+
+function renderGuide(structure) {
+  $('guide').hidden = structure.kind !== 'heap';
+  $('guide').replaceChildren();
+  if (structure.kind !== 'heap') return;
+  $('guide').append(node('h2', '', 'Large blocks / progressive documentation'),
+    node('p', '', 'Section envelope > node grammar > class and tag vocabulary > fields. Expand only the level of interest.'));
+  for (const [index, [title, description]] of (structure.guide || [
+    ['Unmapped variant', structure.coverage],
+  ]).entries()) {
+    const details = node('details');
+    details.dataset.remember = `guide-${structure.id}-${index}`;
+    details.append(node('summary', '', title), node('p', '', description));
+    $('guide').append(details);
+  }
+}
+
+function renderBinary() {
+  const current = state();
+  const structure = structures.get(current.structure);
+  const fields = resolveFields(structure, current.release);
+  const peers = current.compare ? resolveFields(structure, current.compare) : [];
+  const union = [...fields, ...peers.filter((peer) => !fields.some((field) => field.id === peer.id))];
+  if (!union.some((field) => field.id === current.selected)) current.selected = union[0]?.id;
+  document.querySelectorAll('[data-action="structure"]').forEach((element) => {
+    element.setAttribute('aria-pressed', String(element.dataset.id === structure.id));
+  });
+  $('structure-description').textContent = `${structure.id} / ${structure.title}. ${structure.description}`;
+  $('layout-title').textContent = `${structure.id} / ${structure.kind === 'heap' ? 'node grammar' : 'byte layout'}`;
+  $('layout-scope').textContent = 'Schematic reference';
+  $('notebook-title').textContent = 'Field notebook';
+  $('example').hidden = true;
+  $('layouts').replaceChildren();
+  renderGuide(structure);
+  if (fields.length) {
+    $('layouts').append(byteLayout(structure, current.release, false, current.compare ? peers : null));
+    if (current.compare) $('layouts').append(byteLayout(structure, current.compare, true, fields));
+  } else {
+    $('layouts').append(node('p', 'empty', 'No byte layout documented for this variant. Other heap variants are not substituted.'));
+  }
+  $('layouts').append(node('p', 'diagram-note', structure.note));
+  let comparison = `Single-release context. ${structure.coverage}`;
+  if (current.compare) {
+    const changes = union.filter((field) => differs(field, fields) || differs(field, peers));
+    comparison = fields.length
+      ? `${changes.length} documented field layout difference(s). Only presence, offset and size are compared; this does not establish semantic equivalence. ${structure.coverage}`
+      : `Comparison unavailable: no layout is documented. ${structure.coverage}`;
+  }
+  $('comparison').textContent = comparison;
+  fieldTable(['Offset', 'Field', 'Size', 'Documentation'], union.map((field) => {
+    const present = fields.some((item) => item.id === field.id);
+    return { field, cells: [present ? offset(field.offset) : '--', field.name,
+      present ? `${field.size} B` : 'Not present',
+      !present ? 'Comparison only' : field.opaque ? 'Not described here' : 'Documented'] };
+  }));
+  const selected = union.find((field) => field.id === current.selected);
+  if (selected) {
+    const present = fields.some((field) => field.id === selected.id);
+    notebook(selected, [[`${structure.coordinate} offset`, offset(selected.offset)],
+      ['Size', `${selected.size} bytes`], ['Type', selected.type]],
+    structure.sources, structure.coverage, `${structure.id}${present ? '' : ' / comparison only'}`);
+  } else {
+    $('detail').replaceChildren(node('h3', '', structure.id), node('p', '', structure.coverage));
+    values($('detail'), { values: [], valueNote: 'No field value domains documented for this variant.' });
+    $('detail').append(sourceList(structure.sources));
+  }
+  $('footer').textContent = `lv-file-format / offsets relative to ${structure.coordinate} / no file parsing`;
+}
+
+function interpolate(value, kind) {
+  if (typeof value === 'string') return value.replace(/\{(root|descriptionKey|id)\}/g, (_, key) => kind[key]);
+  if (Array.isArray(value)) return value.map((item) => interpolate(item, kind));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, interpolate(item, kind)]));
+  }
+  return value;
+}
+
+function renderXml() {
+  const current = state();
+  const kind = xmlKinds.get(current.type);
+  const fields = interpolate([...atlas.xml.fields, ...kind.fields], kind);
+  if (!fields.some((field) => field.id === current.selected)) current.selected = fields[0].id;
+  const evidence = kind.releaseEvidence[current.release];
+  $('structure-description').textContent = atlas.xml.coverage;
+  $('layout-title').textContent = 'Element map';
+  $('layout-scope').textContent = 'Current reader / not an XSD';
+  $('notebook-title').textContent = 'Element notebook';
+  $('guide').hidden = true;
+  $('layouts').replaceChildren(node('p', 'diagram-note',
+    'Current reader / observed vocabulary. This map is separate from release-specific schema evidence.'));
+  const tree = node('div', 'xml-tree');
+  for (const field of fields) {
+    const element = button('', 'field', field.id, `tree-${field.id}`);
+    element.className = 'xml-node';
+    element.style.marginLeft = `${field.depth * 18}px`;
+    element.setAttribute('aria-pressed', String(field.id === current.selected));
+    element.append(node('span', '', field.name), node('small', '', `${field.origin} / ${field.scope}`));
+    tree.append(element);
+  }
+  $('layouts').append(tree);
+  let comparison = evidence || 'No definition verified for this release. The reader map is not a historical schema.';
+  if (current.compare) {
+    comparison += !evidence || !kind.releaseEvidence[current.compare]
+      ? ' Comparison unavailable: release evidence is missing. No unchanged layout is inferred.'
+      : current.compare === current.release ? ' Same release selected; no cross-release comparison.'
+        : ' A historical schema comparison is not yet documented.';
+  }
+  $('comparison').textContent = comparison;
+  $('example').hidden = false;
+  $('example').replaceChildren(node('h3', '', evidence
+    ? 'Annotated XML / illustrative, not a complete file' : 'Release example / not documented'));
+  if (evidence) {
+    const lines = interpolate([...atlas.xml.example, ...kind.example,
+      ['root', '</{root}>']], kind);
+    const code = node('div', 'xml-code');
+    lines.forEach(([id, text], index) => {
+      const element = button(`${String(index + 1).padStart(2, ' ')}  ${text}`,
+        'field', id, `example-${index}`);
+      element.className = 'xml-line';
+      element.setAttribute('aria-pressed', String(id === current.selected));
+      code.append(element);
+    });
+    $('example').append(code, node('p', 'example-note',
+      'Authored illustration, not parsed file contents. Ellipses are omitted payloads. Click a line for its definition.'));
+  } else {
+    $('example').append(node('p', 'empty', 'No historical example is inferred from another release.'));
+  }
+  fieldTable(['Scope', 'Element / property', 'Type', 'Evidence'], fields.map((field) => ({
+    field, cells: [field.scope, field.name, field.type, field.opaque ? 'Payload not decoded' : 'Reader reference'],
+  })));
+  const selected = fields.find((field) => field.id === current.selected);
+  notebook(selected, [['Path (XPath-style)', selected.path], ['Type', selected.type],
+    ['Scope', selected.scope], ['Reader contract', selected.rule]],
+  [...atlas.xml.sources, ...kind.sources],
+  `${evidence || 'Selected release applicability unknown.'} ${atlas.xml.coverage}`,
+  `Native XML / ${kind.root}`);
+  $('footer').textContent = 'lv-file-format / paths and scope replace byte offsets / no file parsing';
+}
+
+function options(select, comparison) {
+  const items = comparison ? [{ id: '', label: 'No comparison' }, ...family().releases] : family().releases;
+  select.replaceChildren(...items.map((item) => {
+    const option = node('option', '', item.label);
+    option.value = item.id;
+    return option;
+  }));
+  select.value = comparison ? state().compare : state().release;
+}
+
+function render() {
+  const focused = document.activeElement?.dataset.key;
+  const expanded = new Set([...document.querySelectorAll('details[data-remember][open]')]
+    .map((element) => element.dataset.remember));
+  const current = state();
+  const definition = family();
+  const type = definition.types.find((item) => item.id === current.type);
+  document.querySelectorAll('[data-action="family"]').forEach((element) => {
+    element.setAttribute('aria-pressed', String(element.dataset.id === activeFamily));
+  });
+  $('types').replaceChildren(node('span', 'eyebrow', 'File type'));
+  for (const item of definition.types) {
+    const element = button(item.label, 'type', item.id);
+    element.setAttribute('aria-pressed', String(item.id === type.id));
+    $('types').append(element);
+  }
+  $('file-label').textContent = type.label;
+  $('file-title').textContent = type.title;
+  $('description').textContent = type.description;
+  $('representation').textContent = definition.representation;
+  $('breadcrumb').textContent = `${definition.label} / ${type.label}${activeFamily === 'binary' ? ` / ${current.structure}` : ''}`;
+  $('container').hidden = activeFamily !== 'binary';
+  $('base-title').textContent = definition.baseTitle;
+  $('base-description').textContent = definition.baseDescription;
+  $('type-title').textContent = type.label;
+  $('type-description').textContent = type.specialization;
+  options($('release'), false);
+  options($('compare'), true);
+  $('swap').disabled = !current.compare;
+  if (activeFamily === 'binary') renderBinary();
+  else renderXml();
+  document.querySelectorAll('details[data-remember]').forEach((element) => {
+    element.open = expanded.has(element.dataset.remember);
+  });
+  if (focused) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+
+document.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-action]');
+  if (!target) return;
+  switch (target.dataset.action) {
+    case 'family': activeFamily = target.dataset.id; break;
+    case 'type': state().type = target.dataset.id; break;
+    case 'structure':
+      state().structure = target.dataset.id;
+      state().selected = undefined;
+      break;
+    case 'field': state().selected = target.dataset.id; break;
+    case 'swap':
+      if (!state().compare) return;
+      [state().release, state().compare] = [state().compare, state().release];
+      break;
+    default: throw new Error(`Unknown atlas action: ${target.dataset.action}`);
+  }
+  render();
+});
+$('release').addEventListener('change', () => { state().release = $('release').value; render(); });
+$('compare').addEventListener('change', () => { state().compare = $('compare').value; render(); });
+
+document.title = atlas.catalog.title;
+$('notice').textContent = atlas.catalog.notice;
+$('container-title').textContent = families.get('binary').baseTitle;
+$('container-description').textContent = families.get('binary').baseDescription;
+for (const definition of atlas.catalog.families) {
+  $('families').append(button(definition.label, 'family', definition.id));
+}
+for (const structure of atlas.binary.structures) {
+  const element = button(`${structure.id} / ${structure.title}`, 'structure', structure.id);
+  (structure.kind === 'header' ? $('headers') : $('blocks')).append(element);
+}
+$('references').replaceChildren(...sourceList([
+  'lv-file-format/THIRD_PARTY_NOTICES.md',
+  'docs/decisions/0050-shared-labview-format-crate.md',
+  'lv-file-format/docs/index.md',
+]).children);
+render();
+</script>
+</body>
+</html>

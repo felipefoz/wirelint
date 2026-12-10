@@ -1,4 +1,5 @@
 /target
 /.vscode/
 !/AGENTS.md
+!/lv-file-format/AGENTS.md
 /.reference-repos

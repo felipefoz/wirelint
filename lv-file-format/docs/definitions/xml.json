@@ -1,0 +1,49 @@
+{
+  "coverage": "Current reader contracts and selected observations, not an XSD or a verified historical schema. Missing release evidence does not mean unchanged structure.",
+  "sources": ["lv-file-format/src/xml.rs"],
+  "fields": [
+    {"id": "root", "name": "<{root}>", "path": "/{root}", "type": "element", "scope": "Document root", "depth": 0, "origin": "File-type-specific root", "description": "The filename extension selects the expected root element. parse() rejects a different root name.", "rule": "One document root", "values": [["<{root}>", "Root for .{id}"]], "valueNote": "A shared XML vocabulary does not imply a shared root tag."},
+    {"id": "stamp", "name": "@LVVersion", "path": "/{root}/@LVVersion", "type": "hexadecimal attribute", "scope": "Root attribute", "depth": 1, "origin": "Common vocabulary", "description": "The reader decodes 7 or 8 hexadecimal digits as the packed LabVIEW version, not a decimal year or schema revision.", "rule": "Required by version(), not by parse()", "values": [["24008000", "24.0 release"]], "valueNote": "A document can parse without this attribute, but requesting its version then returns an error."},
+    {"id": "description", "name": "Property / {descriptionKey}", "path": "/{root}/Property[@Name=\"{descriptionKey}\"]", "type": "Property Type=\"Str\"", "scope": "Direct child of root", "depth": 1, "origin": "File-type-specific property name", "description": "Owner description text. A matching property inside Item does not describe the owner.", "rule": "Optional; duplicates rejected by description()", "values": [["Example owner description.", "Illustrative text"]], "valueNote": "The accessor requires Type=\"Str\", rejects nested elements and preserves text whitespace."},
+    {"id": "source", "name": "Property / NI.LV.All.SourceOnly", "path": "/{root}/Property[@Name=\"NI.LV.All.SourceOnly\"]", "type": "Property Type=\"Bool\"", "scope": "Direct child of root", "depth": 1, "origin": "Common vocabulary", "description": "The accessor trims whitespace and accepts lowercase true or false. Absence is distinct from false.", "rule": "Optional; duplicates rejected by source_only()", "values": [["true", "Source-only enabled"], ["false", "Source-only disabled"], ["property absent", "No saved value"]], "valueNote": "Nested elements, other spellings and an incorrect Type are rejected by this accessor."},
+    {"id": "item", "name": "Item / Type=\"VI\"", "path": "/{root}//Item[@Type=\"VI\"]/@URL", "type": "Item with URL attribute", "scope": "Descendant items, including nested items", "depth": 1, "origin": "Common vocabulary", "description": "The member accessor searches descendant VI items. An absent URL is skipped; an empty or whitespace-only URL is rejected. URL text is returned unchanged.", "rule": "Zero or more saved member URLs", "values": [["../Member.vi", "Illustrative member URL"], ["URL absent", "Skipped by this accessor"], ["URL=\"\"", "Rejected by this accessor"]], "valueNote": "Item Type=\"VI\" can also reference a control. This accessor establishes no general path-resolution policy."},
+    {"id": "nested", "name": "Item / Property", "path": "/{root}//Item/Property", "type": "item-scoped metadata", "scope": "Inside Item, not the owner root", "depth": 2, "origin": "Common vocabulary", "description": "Properties with the same element name can have different owners. Documentation needs paths and scope, not only property names.", "rule": "Not owner metadata", "values": [], "valueNote": "This is a scope illustration, not a complete set of item properties."}
+  ],
+  "example": [
+    ["root", "<{root} LVVersion=\"24008000\">"],
+    ["description", "  <Property Name=\"{descriptionKey}\" Type=\"Str\">"],
+    ["description", "    Example owner description."],
+    ["description", "  </Property>"],
+    ["source", "  <Property Name=\"NI.LV.All.SourceOnly\" Type=\"Bool\">true</Property>"],
+    ["item", "  <Item Name=\"Member.vi\" Type=\"VI\" URL=\"../Member.vi\"/>"]
+  ],
+  "kinds": [
+    {
+      "id": "lvproj", "root": "Project", "descriptionKey": "NI.Project.Description",
+      "releaseEvidence": {"24": "Reader-level documentation only; a release-specific project sample has not been verified."},
+      "sources": [], "fields": [], "example": []
+    },
+    {
+      "id": "lvlib", "root": "Library", "descriptionKey": "NI.Lib.Description",
+      "releaseEvidence": {"24": "Selected patterns observed in a fixture with LVVersion=\"24008000\"; not a complete release schema."},
+      "sources": ["tests/fixtures/quality/support/control-neutral/FixtureLibrary.lvlib"], "fields": [], "example": []
+    },
+    {
+      "id": "lvclass", "root": "LVClass", "descriptionKey": "NI.Lib.Description",
+      "releaseEvidence": {"24": "Class metadata and encoded payloads observed in a fixture with LVVersion=\"24008000\"; not a complete release schema."},
+      "sources": ["tests/fixtures/quality/support/class-neutral/FixtureClass.lvclass"],
+      "fields": [
+        {"id": "geneology", "name": "Property / NI.LVClass.Geneology", "path": "/{root}/Property[@Name=\"NI.LVClass.Geneology\"]", "type": "Property Type=\"Xml\"", "scope": "Direct child of class root", "depth": 1, "origin": "Class-specific", "description": "The reader detects nonempty mutation-history content but does not decode its inner history format.", "rule": "Element or non-whitespace text counts as content", "values": [["Type=\"Xml\" + child element", "Nonempty history content"], ["empty content", "Does not count as mutation history"]], "valueNote": "Geneology is the actual property spelling. Nested XML can still carry encoded values."},
+        {"id": "private", "name": "Property / NI.LVClass.FlattenedPrivateDataCTL", "path": "/{root}/Property[@Name=\"NI.LVClass.FlattenedPrivateDataCTL\"]", "type": "Property Type=\"Bin\"", "scope": "Direct child of class root", "depth": 1, "origin": "Class-specific", "description": "An encoded binary payload inside an XML property. Its outer envelope and inner binary layout need separate documentation.", "rule": "Observed property; payload not decoded", "opaque": true, "values": [], "valueNote": "Encoding algorithm and decoded layout are not asserted in this initial atlas."}
+      ],
+      "example": [
+        ["geneology", "  <Property Name=\"NI.LVClass.Geneology\" Type=\"Xml\">"],
+        ["geneology", "    <String><Name/><Val>...</Val></String>"],
+        ["geneology", "  </Property>"],
+        ["private", "  <Property Name=\"NI.LVClass.FlattenedPrivateDataCTL\" Type=\"Bin\">"],
+        ["private", "    ... encoded payload omitted ..."],
+        ["private", "  </Property>"]
+      ]
+    }
+  ]
+}
