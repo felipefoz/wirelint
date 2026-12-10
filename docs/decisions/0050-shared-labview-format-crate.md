@@ -316,6 +316,30 @@ are listed under open items.
   fixture returns an error without panicking, as WireLint's
   `rejects_every_truncated_prefix_without_panicking` already does).
 
+### Unverified research leads: Ryan Pacini's VI File Format article
+
+[Ryan Pacini's article](https://ryanpacini.com/posts/vifileformat/) describes
+observations from LabVIEW 2021 and includes example VIs. Keep it as a lead for
+future investigation, not as an implementation authority: the article is
+explicitly interpretive, the page does not state a license for reuse, and at
+least one listed size is inconsistent (`BDPW` is labeled 384 bytes while its
+three listed 16-byte fields total 48 bytes). Do not copy its code, diagrams,
+text, or VIs into the crate.
+
+| Lead from the article | Current crate coverage | Follow-up before relying on it |
+|---|---|---|
+| `vers` version chunk: packed version plus version and info strings | Version parsing currently uses `LVSR`; there is no typed `vers` decoder | Check the layout against pylabview and saved files, especially whether `vers` can safely supply the version when `LVSR` is absent or unsupported |
+| `ICON`, `icI4` and `icI8` icon image chunks, described as 32x32 images at 1, 4 and 8 bits per pixel | No typed icon decoder | Verify chunk lengths, pixel ordering, and version differences against real VIs before exposing an image API |
+| `VITS` tag `NI_IconEditor`, with version-dependent image-layer data | `OwnedRsrc::set_vi_tag` handles a targeted Boolean tag, not general tag or icon-editor decoding | Compare each described variant with actual LabVIEW-saved files; do not infer a general `VITS` parser from this one tag |
+| `LIBN` owning-library names | The password-hash implementation reads and joins these names internally; there is no public typed accessor | Cross-check the article's count/string layout and assess whether a format-level accessor is useful |
+| Additional chunk identifiers listed without a documented payload layout | No decoder implied by the identifier alone | Treat as names to search for in a corpus, not evidence of their contents |
+
+The article's container overview is not a reason to change the crate's
+container parser. Compare any future claim with the sources and invariants in
+this decision and with a file corpus first. Add the article to
+`lv-file-format/THIRD_PARTY_NOTICES.md` only if later implementation relies on
+its format descriptions; a research lead alone does not imply code reuse.
+
 ## Part 4: Proposed API
 
 The exact signatures are open; this is the intended shape.
