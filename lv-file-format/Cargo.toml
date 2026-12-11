@@ -20,5 +20,5 @@ md5 = ["dep:md-5"]
 flate2 = "1"
 # MD5 for the BDPW integrity hashes. RustCrypto `md-5` 0.10 shares the `digest`
 # 0.10 that `sha2` already brings in, so it adds no second digest version.
-md-5 = { version = "0.10", optional = true }
+md-5 = { version = "0.11", optional = true }
 roxmltree = "0.21"
