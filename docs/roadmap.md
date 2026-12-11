@@ -5,6 +5,9 @@ accepted decision records. It is not a delivery schedule or a commitment to
 implement every item; each item needs planning before work begins. Features
 resolved by later decisions are omitted.
 
+For proposed shared format-crate work, see the
+[format crate roadmap](../lv-file-format/docs/roadmap.md).
+
 ## CLI and configuration
 
 - **Configuration discovery:** decide whether and how WireLint should discover

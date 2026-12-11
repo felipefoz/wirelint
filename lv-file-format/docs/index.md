@@ -5,6 +5,9 @@ structures. It does not load or parse user files. Binary RSRC and native XML
 have separate views, with shared definitions and file-type specializations.
 Its initial coverage is intentionally partial.
 
+See the [format crate roadmap](roadmap.md) for proposed version-compatibility
+work.
+
 Open [index.html](index.html) after cloning or downloading the repository.
 Everything needed for navigation, diagrams, examples, and comparisons is
 embedded in that file. No web server, LabVIEW installation, npm packages, or
